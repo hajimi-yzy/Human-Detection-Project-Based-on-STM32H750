@@ -23,6 +23,11 @@ float BMI088_GYRO_SEN = BMI088_GYRO_2000_SEN;
 static uint8_t res = 0;
 static uint8_t write_reg_num = 0;
 static uint8_t error = BMI088_NO_ERROR;
+uint8_t BMI088_InitError = BMI088_NO_ERROR;
+uint8_t BMI088_AccelChipId = 0U;
+uint8_t BMI088_GyroChipId = 0U;
+uint32_t BMI088_InitAttempts = 0U;
+uint32_t BMI088_InitSuccesses = 0U;
 float gyroDiff[3], gNormDiff;
 
 #define caliOffset 1
@@ -129,21 +134,41 @@ void BMI088_Init(uint8_t calibrate)
 
 uint8_t BMI088_init(uint8_t calibrate)
 {
+    uint8_t accel_error;
+    uint8_t gyro_error;
+
+    (void)calibrate;
+    BMI088_InitAttempts++;
+    BMI088_AccelChipId = 0U;
+    BMI088_GyroChipId = 0U;
     error = BMI088_NO_ERROR;
 
-    error |= bmi088_accel_init();
-    error |= bmi088_gyro_init();
+    accel_error = bmi088_accel_init();
+    gyro_error = bmi088_gyro_init();
+    if (accel_error != BMI088_NO_ERROR)
+    {
+        error = accel_error;
+    }
+    else if (gyro_error != BMI088_NO_ERROR)
+    {
+        error = gyro_error;
+    }
 
-    Calibrate_MPU_Offset(&BMI088);
+    BMI088_InitError = error;
+    if (error == BMI088_NO_ERROR)
+    {
+        BMI088_InitSuccesses++;
+        Calibrate_MPU_Offset(&BMI088);
+    }
 
     return error;
 }
 
-// ½Ï×¼ÁãÆ®
+// è¾ƒå‡†é›¶é£˜
 void Calibrate_MPU_Offset(IMU_Data_t *bmi088)
 {
     static float startTime;
-    static uint16_t CaliTimes = 6000; // ĞèÒª×ã¹»¶àµÄÊı¾İ²ÅÄÜµÃµ½ÓĞĞ§ÍÓÂİÒÇÁãÆ«Ğ£×¼½á¹û
+    static uint16_t CaliTimes = 6000; // éœ€è¦è¶³å¤Ÿå¤šçš„æ•°æ®æ‰èƒ½å¾—åˆ°æœ‰æ•ˆé™€èºä»ªé›¶åæ ¡å‡†ç»“æœ
     uint8_t buf[8] = {0, 0, 0, 0, 0, 0};
     int16_t bmi088_raw_temp;
     float gyroMax[3], gyroMin[3];
@@ -154,7 +179,7 @@ void Calibrate_MPU_Offset(IMU_Data_t *bmi088)
     {
         if (DWT_GetTimeline_s() - startTime > 10)
         {
-            // Ğ£×¼³¬Ê±
+            // æ ¡å‡†è¶…æ—¶
             bmi088->GyroOffset[0] = eeprom_data.gxoffset;
             bmi088->GyroOffset[1] = eeprom_data.gyoffset;
             bmi088->GyroOffset[2] = eeprom_data.gzoffset;
@@ -171,7 +196,7 @@ void Calibrate_MPU_Offset(IMU_Data_t *bmi088)
 
         for (uint16_t i = 0; i < CaliTimes; i++)
         {
-            BMI088_Read(bmi088); // ¶ÁÊı¾İ
+            BMI088_Read(bmi088); // è¯»æ•°æ®
             gNormTemp = sqrtf(bmi088->Accel[0] * bmi088->Accel[0] +
                               bmi088->Accel[1] * bmi088->Accel[1] +
                               bmi088->Accel[2] * bmi088->Accel[2]);
@@ -181,7 +206,7 @@ void Calibrate_MPU_Offset(IMU_Data_t *bmi088)
             bmi088->GyroOffset[1] += bmi088->Gyro[1];
             bmi088->GyroOffset[2] += bmi088->Gyro[2];
 
-            // ¼ÇÂ¼Êı¾İ¼«²î
+            // è®°å½•æ•°æ®æå·®
             if (i == 0)
             {
                 gNormMax = gNormTemp;
@@ -207,7 +232,7 @@ void Calibrate_MPU_Offset(IMU_Data_t *bmi088)
                 }
             }
 
-            // Êı¾İ²îÒì¹ı´óÈÏÎªÊÕµ½Íâ½ç¸ÉÈÅ£¬ĞèÖØĞÂĞ£×¼
+            // æ•°æ®å·®å¼‚è¿‡å¤§è®¤ä¸ºæ”¶åˆ°å¤–ç•Œå¹²æ‰°ï¼Œéœ€é‡æ–°æ ¡å‡†
             gNormDiff = gNormMax - gNormMin;
             for (uint8_t j = 0; j < 3; j++)
                 gyroDiff[j] = gyroMax[j] - gyroMin[j];
@@ -219,12 +244,12 @@ void Calibrate_MPU_Offset(IMU_Data_t *bmi088)
             DWT_Delay(0.0005);
         }
 
-        // È¡Æ½¾ùÖµµÃµ½±ê¶¨½á¹û
+        // å–å¹³å‡å€¼å¾—åˆ°æ ‡å®šç»“æœ
         bmi088->gNorm /= (float)CaliTimes;
         for (uint8_t i = 0; i < 3; i++)
             bmi088->GyroOffset[i] /= (float)CaliTimes;
 
-        // ¼ÇÂ¼±ê¶¨Ê±IMUÎÂ¶È
+        // è®°å½•æ ‡å®šæ—¶IMUæ¸©åº¦
         BMI088_accel_read_muli_reg(BMI088_TEMP_M, buf, 2);
         bmi088_raw_temp = (int16_t)((buf[0] << 3) | (buf[1] >> 5));
         if (bmi088_raw_temp > 1023)
@@ -241,13 +266,15 @@ void Calibrate_MPU_Offset(IMU_Data_t *bmi088)
              fabsf(bmi088->GyroOffset[1]) > 0.01f ||
              fabsf(bmi088->GyroOffset[2]) > 0.01f);
 
-    // ¸ù¾İ±ê¶¨½á¹ûĞ£×¼¼ÓËÙ¶È¼Æ±ê¶ÈÒòÊı
+    // æ ¹æ®æ ‡å®šç»“æœæ ¡å‡†åŠ é€Ÿåº¦è®¡æ ‡åº¦å› æ•°
     bmi088->AccelScale = 9.81f / bmi088->gNorm;
     bmi088->if_cali = 1;
 }
 
 uint8_t bmi088_accel_init(void)
 {
+    uint8_t init_error = BMI088_NO_ERROR;
+
     // check commiunication
     BMI088_accel_read_single_reg(BMI088_ACC_CHIP_ID, res);
     HAL_Delay(1);
@@ -267,14 +294,11 @@ uint8_t bmi088_accel_init(void)
     HAL_Delay(1);
     BMI088_accel_read_single_reg(BMI088_ACC_CHIP_ID, res);
     HAL_Delay(1);
-    //    if (res != BMI088_ACC_CHIP_ID_VALUE)
-    //        return BMI088_NO_SENSOR;
-    //     do
-    //     {
-    //			 BMI088_accel_write_single_reg(BMI088_ACC_SOFTRESET, BMI088_ACC_SOFTRESET_VALUE);
-    //         BMI088_accel_read_single_reg(BMI088_ACC_CHIP_ID, res);
-    //
-    //     } while (res != BMI088_ACC_CHIP_ID_VALUE);
+    BMI088_AccelChipId = res;
+    if (res != BMI088_ACC_CHIP_ID_VALUE)
+    {
+        return BMI088_NO_SENSOR;
+    }
 
     // set accel sonsor config and check
     for (write_reg_num = 0; write_reg_num < BMI088_WRITE_ACCEL_REG_NUM; write_reg_num++)
@@ -288,17 +312,21 @@ uint8_t bmi088_accel_init(void)
 
         if (res != write_BMI088_accel_reg_data_error[write_reg_num][1])
         {
-            // write_reg_num--;
-            // return write_BMI088_accel_reg_data_error[write_reg_num][2];
-            error |= write_BMI088_accel_reg_data_error[write_reg_num][2];
+            if (init_error == BMI088_NO_ERROR)
+            {
+                init_error =
+                    write_BMI088_accel_reg_data_error[write_reg_num][2];
+            }
         }
     }
 
-    return BMI088_NO_ERROR;
+    return init_error;
 }
 
 uint8_t bmi088_gyro_init(void)
 {
+    uint8_t init_error = BMI088_NO_ERROR;
+
     // check commiunication
     BMI088_gyro_read_single_reg(BMI088_GYRO_CHIP_ID, res);
     HAL_Delay(1);
@@ -313,6 +341,7 @@ uint8_t bmi088_gyro_init(void)
     HAL_Delay(1);
     BMI088_gyro_read_single_reg(BMI088_GYRO_CHIP_ID, res);
     HAL_Delay(1);
+    BMI088_GyroChipId = res;
 
     // check the "who am I"
     if (res != BMI088_GYRO_CHIP_ID_VALUE)
@@ -330,13 +359,15 @@ uint8_t bmi088_gyro_init(void)
 
         if (res != write_BMI088_gyro_reg_data_error[write_reg_num][1])
         {
-            write_reg_num--;
-            // return write_BMI088_gyro_reg_data_error[write_reg_num][2];
-            error |= write_BMI088_accel_reg_data_error[write_reg_num][2];
+            if (init_error == BMI088_NO_ERROR)
+            {
+                init_error =
+                    write_BMI088_gyro_reg_data_error[write_reg_num][2];
+            }
         }
     }
 
-    return BMI088_NO_ERROR;
+    return init_error;
 }
 
 void BMI088_Read(IMU_Data_t *bmi088)

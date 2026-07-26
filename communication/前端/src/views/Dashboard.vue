@@ -1,5 +1,6 @@
 <template>
-  <div class="dashboard w-full h-full relative" :style="{ background: 'url(/2907bd408ff232736c4b2ab15c2a9ff2.jpg) center / cover no-repeat' }">
+  <div class="dashboard w-full h-full relative">
+    <template v-if="isDesktop">
     <LeftPanel
       :width="leftPanelW"
       :window-items="windowItems"
@@ -75,6 +76,8 @@
 
     <RightEventPanel :width="rightPanelW" />
     <ControlPanel :left-inset="controlLeftInset" :right-inset="controlRightInset" />
+    </template>
+    <ResponsiveDashboard v-else :is-dark="isDark" @toggle-theme="toggleTheme" />
   </div>
 </template>
 
@@ -86,6 +89,7 @@ import VideoWindow from '@/components/VideoWindow.vue'
 import MapWindow from '@/components/MapWindow.vue'
 import RightEventPanel from '@/components/RightEventPanel.vue'
 import ControlPanel from '@/components/ControlPanel.vue'
+import ResponsiveDashboard from '@/components/ResponsiveDashboard.vue'
 
 // ==================== 窗口可见性 ====================
 const windows = reactive({
@@ -130,6 +134,8 @@ const screenH = ref(window.innerHeight)
 function onResize() { screenW.value = window.innerWidth; screenH.value = window.innerHeight }
 onMounted(() => window.addEventListener('resize', onResize))
 onUnmounted(() => window.removeEventListener('resize', onResize))
+
+const isDesktop = computed(() => screenW.value >= 1024)
 
 const compactLayout = computed(() => screenW.value < 900)
 const leftPanelW = computed(() => compactLayout.value
@@ -415,6 +421,9 @@ watch([availW, availH], async () => {
 </script>
 
 <style scoped>
+.dashboard {
+  background: var(--bg-primary);
+}
 .work-area.split-layout :deep(.glass-window) {
   min-width: 0 !important;
   min-height: 0 !important;

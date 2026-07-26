@@ -3,14 +3,15 @@
     <div
       v-show="visible"
       class="glass-window"
-      :class="{ 'pointer-events-none': dragging }"
+      :class="{ 'pointer-events-none': dragging, 'glass-window--embedded': embedded }"
       :style="windowStyle"
     >
       <div
+        v-if="showHeader"
         class="glass-window-header"
-        :class="{ 'cursor-default': !draggable }"
-        :data-drag-handle="draggable ? 'true' : undefined"
-        @pointerdown="draggable && $emit('dragStart', $event)"
+        :class="{ 'cursor-default': !draggable || embedded }"
+        :data-drag-handle="draggable && !embedded ? 'true' : undefined"
+        @pointerdown="draggable && !embedded && $emit('dragStart', $event)"
       >
         <span class="flex-1 text-center text-xs font-medium truncate px-3" style="color: var(--text-secondary)">{{ title }}</span>
       </div>
@@ -19,7 +20,7 @@
         <slot></slot>
       </div>
 
-      <template v-if="resizable">
+      <template v-if="resizable && !embedded">
         <div
           v-for="edge in resizeEdges"
           :key="edge"
@@ -49,6 +50,8 @@ const props = defineProps({
   draggable: { type: Boolean, default: true },
   closable: { type: Boolean, default: true },
   dragging: { type: Boolean, default: false },
+  embedded: { type: Boolean, default: false },
+  showHeader: { type: Boolean, default: true },
 })
 
 defineEmits(['close', 'minimize', 'maximize', 'dragStart', 'resizeStart'])
@@ -63,7 +66,15 @@ const EDGE_CURSORS = {
 
 function px(v) { return typeof v === 'number' ? `${v}px` : v }
 
-const windowStyle = computed(() => ({
+const windowStyle = computed(() => (props.embedded ? {
+  position: 'relative',
+  left: 'auto',
+  top: 'auto',
+  width: '100%',
+  height: '100%',
+  minWidth: '0',
+  minHeight: '0',
+} : {
   left: px(props.x),
   top: px(props.y),
   width: px(props.w),

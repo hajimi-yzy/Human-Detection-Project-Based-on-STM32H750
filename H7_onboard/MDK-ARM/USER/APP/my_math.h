@@ -1,7 +1,7 @@
 #ifndef MY_MATH_H
 #define MY_MATH_H
 
-#define PI 3.14159f // Ô²ÖÜÂÊ
+#define PI 3.14159f // åœ†å‘¨ç‡
 
 #include "main.h"
 
@@ -34,7 +34,7 @@ public:
         this->y = y;
         this->z = z;
     }
-    void zero(); // ¹éÁã
+    void zero(); // å½’é›¶
 };
 Position3 operator+(const Position3 &pos1, const Position3 &pos2);
 Position3 operator-(const Position3 &pos1, const Position3 &pos2);
@@ -55,15 +55,15 @@ class PID
 private:
     float kp, ki, kd;
     float pout, iout, dout, out;
-    float Derror[3]; // Î¢·ÖÏî 0×îĞÂ 1ÉÏÒ»´Î 2ÉÏÉÏ´Î
-    float error[3];  // Îó²îÏî 0×îĞÂ 1ÉÏÒ»´Î 2ÉÏÉÏ´Î
+    float Derror[3]; // å¾®åˆ†é¡¹ 0æœ€æ–° 1ä¸Šä¸€æ¬¡ 2ä¸Šä¸Šæ¬¡
+    float error[3];  // è¯¯å·®é¡¹ 0æœ€æ–° 1ä¸Šä¸€æ¬¡ 2ä¸Šä¸Šæ¬¡
     float current_val;
     float set_val;
     Cir_mode cir_mode;
 
 public:
     PID(float kp, float ki, float kd, Cir_mode cir_mode);
-    PID(){}; // ¿Õ¹¹Ôì
+    PID(){}; // ç©ºæ„é€ 
     float cal(float current_val, float set_val);
     void Init(float kp, float ki, float kd, Cir_mode cir_mode);
 };
@@ -71,22 +71,23 @@ public:
 class First_order_filter
 {
 private:
-    float last_input; // ÉÏÒ»´ÎÊäÈë
-    float out;        // Êä³ö
-    float k_filter;   // ÂË²¨²ÎÊı
+    float last_input; // ä¸Šä¸€æ¬¡è¾“å…¥
+    float out;        // è¾“å‡º
+    float k_filter;   // æ»¤æ³¢å‚æ•°
 public:
     First_order_filter(float k_filter = 1) { this->k_filter = k_filter; };
     float cal(float input);
     void set_k_filter(float k_filter);
+    void reset(float value = 0.0f);
 };
 
 class Diff_Limit
 {
 private:
-    float goal_value; //Ä¿±êÖµ
-    float current_value; //µ±Ç°Öµ
-    float diff; //µ¼Êı
-    uint32_t fre; //¼ÆËãÆµÂÊ£¨Hz£©
+    float goal_value; //ç›®æ ‡å€¼
+    float current_value; //å½“å‰å€¼
+    float diff; //å¯¼æ•°
+    uint32_t fre; //è®¡ç®—é¢‘ç‡ï¼ˆHzï¼‰
 public:
     Diff_Limit(float diff=1,uint32_t fre=100){this->diff = diff; this->fre = fre;};
     void set_diff(float diff);
@@ -104,11 +105,11 @@ public:
     uint32_t get_key_index();
 };
 
-//ÓÃÓÚ¼ì²âµ¥´Î°´ÏÂ°´¼ü
+//ç”¨äºæ£€æµ‹å•æ¬¡æŒ‰ä¸‹æŒ‰é”®
 class Single_Press
 {
 private:
-    bool key_flags[100]; //±êÖ¾ÊÇ·ñ¸Õ°´ÏÂ°´¼ü£¬0±íÊ¾Î´°´ÏÂ
+    bool key_flags[100]; //æ ‡å¿—æ˜¯å¦åˆšæŒ‰ä¸‹æŒ‰é”®ï¼Œ0è¡¨ç¤ºæœªæŒ‰ä¸‹
     uint32_t key_count;
 public:
     user_single_key key_init();
@@ -117,7 +118,7 @@ public:
 
 bool value_limit(float &val, float min, float max);
 
-float loop_constrain(float Input, float minValue, float maxValue);// Ñ­»·ÏŞ·ù
+float loop_constrain(float Input, float minValue, float maxValue);// å¾ªç¯é™å¹…
 
 extern Single_Press single_Press;
 

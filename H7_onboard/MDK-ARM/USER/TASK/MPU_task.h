@@ -16,7 +16,7 @@
 
 typedef struct
 {
-    float q[4]; // ËÄÔªÊý¹À¼ÆÖµ
+    float q[4]; // å››å…ƒæ•°ä¼°è®¡å€¼
 
     float Gyro[3];
     float Accel[3];

@@ -1,13 +1,13 @@
 <template>
-  <aside class="fixed left-0 top-0 z-[300] flex flex-col gap-2.5 p-2.5 overflow-y-auto" :style="panelStyle">
+  <aside class="fixed left-0 top-0 z-[300] flex flex-col gap-2.5 p-2.5 overflow-y-auto" :class="{ 'left-panel--embedded': embedded }" :style="panelStyle">
     <!-- 标题 -->
     <div class="flex items-center gap-1.5 pb-2" style="border-bottom: 1px solid var(--border-color)">
       <img src="/retouch_2026060418314442.png" class="w-5 h-5 object-contain" />
-      <span class="text-xs font-semibold" style="color: var(--text-primary)">机器人控制</span>
+      <span class="text-xs font-semibold" style="color: var(--text-primary)">{{ settingsOnly ? '机器人设置' : '机器人控制' }}</span>
     </div>
 
     <!-- 窗口启停开关 -->
-    <div class="flex flex-col gap-1.5">
+    <div v-if="!settingsOnly" class="flex flex-col gap-1.5">
       <div class="text-[10px] font-medium" style="color: var(--text-tertiary)">窗口控制</div>
       <label
         v-for="item in windowItems"
@@ -23,7 +23,7 @@
     </div>
 
     <!-- 布局模式 -->
-    <div class="flex flex-col gap-1.5">
+    <div v-if="!settingsOnly" class="flex flex-col gap-1.5">
       <div class="text-[10px] font-medium" style="color: var(--text-tertiary)">布局模式</div>
       <label
         class="flex items-center justify-between py-0.5 px-1 rounded-md cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
@@ -36,10 +36,10 @@
       </label>
     </div>
 
-    <div style="border-bottom: 1px solid var(--border-color)"></div>
+    <div v-if="!settingsOnly" style="border-bottom: 1px solid var(--border-color)"></div>
 
     <!-- 实时数据 -->
-    <div class="flex flex-col gap-1.5">
+    <div v-if="!settingsOnly" class="flex flex-col gap-1.5">
       <div class="text-[10px] font-medium" style="color: var(--text-tertiary)">实时数据</div>
 
       <!-- 温度/湿度/海拔 -->
@@ -76,7 +76,7 @@
       </div>
     </div>
 
-    <div style="border-bottom: 1px solid var(--border-color)"></div>
+    <div v-if="!settingsOnly" style="border-bottom: 1px solid var(--border-color)"></div>
 
     <!-- 机器人配置 -->
     <div class="flex flex-col gap-2">
@@ -85,7 +85,7 @@
         <div class="data-card flex flex-col gap-1.5 !p-2">
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0">
-              <div class="text-[11px]" style="color: var(--text-secondary)">AP 热点串流</div>
+              <div class="text-[11px]" style="color: var(--text-secondary)">本地配置热点</div>
               <div class="flex items-center gap-1 mt-0.5">
                 <span class="ap-state-led" :class="apLedClass"></span>
                 <span class="text-[9px] truncate" :class="apTextClass">{{ apStateText }}</span>
@@ -97,7 +97,7 @@
               type="button"
               role="switch"
               :aria-checked="apStreamEnabled"
-              :aria-label="apStreamEnabled ? '关闭 AP 热点串流' : '开启 AP 热点串流'"
+              :aria-label="apStreamEnabled ? '关闭本地配置热点' : '开启本地配置热点'"
               :disabled="!canToggleAp"
               @click="toggleApStream"
             >
@@ -168,22 +168,22 @@
 
     <!-- 气体报警弹窗 -->
     <Teleport to="body">
-      <div v-if="gasAlarm && showGasPopup && !(personDetected && showPersonPopup)" class="popup-overlay" @click="dismissGasAlarm">
+      <div v-if="activeAlarm === 'gas'" class="popup-overlay" @click="dismissActiveAlarm">
         <div class="popup-card popup-gas" @click.stop>
           <div class="text-3xl mb-2">⚠️</div>
           <div class="text-lg font-bold text-red-500 mb-1">可燃气体报警!</div>
-          <button class="mt-3 px-4 py-1 rounded-full text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition-colors" @click="dismissGasAlarm">确 认</button>
+          <button class="mt-3 px-4 py-1 rounded-full text-xs font-medium bg-red-500 text-white hover:bg-red-600 transition-colors" @click.stop="dismissActiveAlarm">确 认</button>
         </div>
       </div>
     </Teleport>
 
     <!-- 人体识别弹窗 -->
     <Teleport to="body">
-      <div v-if="personDetected && showPersonPopup" class="popup-overlay" @click="dismissPersonAlarm">
+      <div v-if="activeAlarm === 'person'" class="popup-overlay" @click="dismissActiveAlarm">
         <div class="popup-card popup-person" @click.stop>
           <div class="text-3xl mb-2">🧑</div>
           <div class="text-lg font-bold text-blue-500 mb-1">识别到疑似幸存者!</div>
-          <button class="mt-3 px-4 py-1 rounded-full text-xs font-medium bg-blue-500 text-white hover:bg-blue-600 transition-colors" @click="dismissPersonAlarm">确 认</button>
+          <button class="mt-3 px-4 py-1 rounded-full text-xs font-medium bg-blue-500 text-white hover:bg-blue-600 transition-colors" @click.stop="dismissActiveAlarm">确 认</button>
         </div>
       </div>
     </Teleport>
@@ -194,7 +194,7 @@
     <div class="flex flex-col gap-1.5">
       <div class="flex items-center gap-1.5 text-[10px]" style="color: var(--text-tertiary)">
         <span class="w-1.5 h-1.5 rounded-full" :class="deviceOnline ? 'bg-green-400' : 'bg-red-400'"></span>
-        {{ deviceOnline ? '设备在线' : (wsConnected ? '设备离线' : '服务器未连接') }}
+        {{ deviceOnline ? '机器人已连接' : '机器人未连接' }}
       </div>
       <button
         class="flex items-center gap-1.5 text-[10px] px-1.5 py-0.5 rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/5"
@@ -208,19 +208,22 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { useSensorStore } from '@/composables/useSensorStore'
 import { useControlChannel } from '@/composables/useControlChannel'
 import Modem4GDialog from '@/components/Modem4GDialog.vue'
 import VideoStreamSettingsDialog from '@/components/VideoStreamSettingsDialog.vue'
 import WifiSettingsDialog from '@/components/WifiSettingsDialog.vue'
+import { useAlarmPopupStore } from '@/composables/useAlarmPopupStore'
 
 defineEmits(['toggleWindow', 'toggleTheme', 'toggleLayout'])
 const props = defineProps({
   width: { type: Number, default: 190 },
-  windowItems: { type: Array, required: true },
+  windowItems: { type: Array, default: () => [] },
   isDark: { type: Boolean, default: false },
   layoutMode: { type: String, default: 'free' },
+  embedded: { type: Boolean, default: false },
+  settingsOnly: { type: Boolean, default: false },
 })
 
 const LOCAL_AP_STREAM_URL = 'http://192.168.4.1:8080/live/mjpeg'
@@ -245,13 +248,10 @@ function formatValue(value, unit) {
   return value == null ? 'NA' : `${value}${unit}`
 }
 
-const showGasPopup = ref(false)
-const showPersonPopup = ref(false)
 const showModemSettings = ref(false)
 const showVideoStreamSettings = ref(false)
 const showWifiSettings = ref(false)
-const gasDismissed = ref(false)
-const personDismissed = ref(false)
+const { activeAlarm, dismissActiveAlarm } = useAlarmPopupStore()
 
 const gas = computed(() => sensorData.value?.gas ?? null)
 function normalizeGasAlarm(value) {
@@ -268,7 +268,6 @@ const gasFlag = computed(() => {
   return null
 })
 const gasAlarm = computed(() => gasFlag.value === true)
-const personDetected = computed(() => sensorData.value?.person_detected === 1)
 const gasStateKnown = computed(() => (
   deviceOnline.value && gasFlag.value !== null
 ))
@@ -292,8 +291,8 @@ const canToggleAp = computed(() => (
   && !apStreamBusy.value
 ))
 const apStateText = computed(() => {
-  if (!controlConnected.value) return '服务器未连接'
-  if (apDeviceOnline.value === false) return '设备离线'
+  if (!controlConnected.value) return '机器人未连接'
+  if (apDeviceOnline.value === false) return '机器人未连接'
   if (apDeviceOnline.value !== true) return '等待设备状态'
   if (apRequest.value.status === 'rejected') return apRequest.value.error || '请求被拒绝'
   if (apRequest.value.status === 'timeout') return apRequest.value.error || '设备确认超时'
@@ -305,8 +304,8 @@ const apStateText = computed(() => {
   const labels = {
     starting: '正在开启',
     stopping: '正在关闭',
-    enabled: '串流已开启',
-    disabled: '串流已关闭',
+    enabled: '热点已开启',
+    disabled: '热点已关闭',
     error: apStream.value.error ? `失败：${apStream.value.error}` : '操作失败',
   }
   return labels[apStream.value.state] ?? '状态未报告'
@@ -339,27 +338,18 @@ function toggleApStream() {
   requestApStream(!apStreamEnabled.value)
 }
 
-function dismissGasAlarm() {
-  showGasPopup.value = false
-  gasDismissed.value = true
-}
-
-function dismissPersonAlarm() {
-  showPersonPopup.value = false
-  personDismissed.value = true
-}
-
-// 每次收到新传感器数据都检查弹窗 (确认后不再重复弹, 等报警消除才重置)
-watch(sensorData, (data) => {
-  const gasAlarmValue = normalizeGasAlarm(data?.gas)
-  if (gasAlarmValue === false) gasDismissed.value = false
-  if (data?.person_detected === 0) personDismissed.value = false
-
-  if (gasAlarmValue === true && !showGasPopup.value && !gasDismissed.value) showGasPopup.value = true
-  if (data?.person_detected === 1 && !showPersonPopup.value && !personDismissed.value) showPersonPopup.value = true
-})
-
-const panelStyle = computed(() => ({
+const panelStyle = computed(() => (props.embedded ? {
+  position: 'relative',
+  inset: 'auto',
+  width: '100%',
+  height: 'auto',
+  minHeight: '100%',
+  background: 'var(--glass-bg)',
+  backdropFilter: 'blur(20px) saturate(180%)',
+  WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+  border: '1px solid var(--glass-border)',
+  borderRadius: '12px',
+} : {
   width: `${props.width}px`,
   height: 'calc(100vh - 90px)',
   background: 'var(--glass-bg)',
@@ -482,6 +472,43 @@ const panelStyle = computed(() => ({
 }
 .modem-settings-entry:hover { border-color: rgba(0, 122, 255, 0.45); }
 .modem-settings-arrow { flex: 0 0 auto; font-size: 20px; line-height: 1; color: #007aff; }
+.left-panel--embedded {
+  z-index: 1;
+  overflow: visible;
+  padding: 14px;
+  box-shadow: 0 8px 28px rgba(0,0,0,.12);
+}
+.left-panel--embedded .modem-settings-entry,
+.left-panel--embedded button:not(.ios-toggle) {
+  min-height: 44px;
+}
+.left-panel--embedded .ios-toggle {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background: transparent;
+}
+.left-panel--embedded .ios-toggle::before {
+  content: '';
+  position: absolute;
+  top: 11px;
+  left: 2px;
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  background: #e0e0e0;
+}
+.left-panel--embedded .ios-toggle.active { background: transparent; }
+.left-panel--embedded .ios-toggle.active::before { background: #34c759; }
+.left-panel--embedded .ios-toggle-knob {
+  top: 13px;
+  left: 4px;
+}
+.left-panel--embedded .ios-toggle.active .ios-toggle-knob {
+  transform: translateX(18px);
+}
+.dark .left-panel--embedded .ios-toggle::before { background: #48484a; }
+.dark .left-panel--embedded .ios-toggle.active::before { background: #34c759; }
 @keyframes led-blink-slow {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.3; }
@@ -494,7 +521,7 @@ const panelStyle = computed(() => ({
 /* 弹窗遮罩 (共用) */
 .popup-overlay {
   position: fixed; inset: 0;
-  z-index: 9999;
+  z-index: 20000;
   display: flex; align-items: center; justify-content: center;
   background: rgba(0,0,0,0.5);
   backdrop-filter: blur(4px);
@@ -509,6 +536,7 @@ const panelStyle = computed(() => ({
   text-align: center;
   animation: pop-in 0.25s ease;
 }
+.popup-card button { min-height: 44px; }
 .popup-gas {
   box-shadow: 0 12px 40px rgba(255,59,48,0.25);
 }

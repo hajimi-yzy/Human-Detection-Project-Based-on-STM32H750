@@ -7,6 +7,8 @@
     :dragging="dragState.dragging"
     :draggable="draggable"
     :resizable="resizable"
+    :embedded="embedded"
+    :show-header="showTitle"
     @close="$emit('close')"
     @minimize="$emit('minimize')"
     @dragStart="handleDragStart"
@@ -36,6 +38,8 @@ const props = defineProps({
   initialH: { type: Number, default: 500 },
   draggable: { type: Boolean, default: true },
   resizable: { type: Boolean, default: true },
+  embedded: { type: Boolean, default: false },
+  showTitle: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['close', 'minimize', 'drag-end', 'resize-end'])

@@ -125,12 +125,9 @@ class ControlValidationTest(unittest.IsolatedAsyncioTestCase):
             ws_control._validate_command("ap_stream", {"enabled": True}, "r" * 65)
         )
 
-    def test_all_ps2_buttons_accept_down_and_up(self):
+    def test_only_directional_ps2_buttons_accept_down_and_up(self):
         expected_buttons = {
             "PAD_UP", "PAD_RIGHT", "PAD_DOWN", "PAD_LEFT",
-            "L2", "R2", "L1", "R1",
-            "TRIANGLE", "CIRCLE", "CROSS", "SQUARE",
-            "SELECT", "START",
         }
         self.assertEqual(ws_control.VALID_PS2_BUTTONS, expected_buttons)
         for button in expected_buttons:
@@ -151,6 +148,9 @@ class ControlValidationTest(unittest.IsolatedAsyncioTestCase):
                     )
 
     def test_ps2_button_rejects_invalid_button_state_and_request_id(self):
+        self.assertIsNone(ws_control._validate_command(
+            "ps2_button", {"button": "START", "state": "down"}, "req-1"
+        ))
         self.assertIsNone(ws_control._validate_command(
             "ps2_button", {"button": "CAMERA_LEFT", "state": "down"}, "req-1"
         ))

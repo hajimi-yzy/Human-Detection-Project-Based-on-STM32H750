@@ -59,10 +59,10 @@ typedef struct kf_t
     uint8_t UseAutoAdjustment;
     uint8_t MeasurementValidNum;
 
-    uint8_t *MeasurementMap;      // Á¿²âÓë×´Ì¬µÄ¹ØÏµ how measurement relates to the state
-    float *MeasurementDegree;     // ²âÁ¿Öµ¶ÔÓ¦H¾ØÕóÔªËØÖµ elements of each measurement in H
-    float *MatR_DiagonalElements; // Á¿²â·½²î variance for each measurement
-    float *StateMinVariance;      // ×îĞ¡·½²î ±ÜÃâ·½²î¹ı¶ÈÊÕÁ² suppress filter excessive convergence
+    uint8_t *MeasurementMap;      // é‡æµ‹ä¸çŠ¶æ€çš„å…³ç³» how measurement relates to the state
+    float *MeasurementDegree;     // æµ‹é‡å€¼å¯¹åº”HçŸ©é˜µå…ƒç´ å€¼ elements of each measurement in H
+    float *MatR_DiagonalElements; // é‡æµ‹æ–¹å·® variance for each measurement
+    float *StateMinVariance;      // æœ€å°æ–¹å·® é¿å…æ–¹å·®è¿‡åº¦æ”¶æ•› suppress filter excessive convergence
     uint8_t *temp;
     uint8_t SkipEq1, SkipEq2, SkipEq3, SkipEq4, SkipEq5;
 

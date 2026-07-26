@@ -51,22 +51,23 @@ typedef union
 	uint8_t data_arr[6];
 }PS2_u;
 
-#define DATA_I  HAL_GPIO_ReadPin(PS2_DAT_GPIO_Port,PS2_DAT_Pin)           //PA0  输入
+#define DATA_I  HAL_GPIO_ReadPin(PS2_DAT_GPIO_Port,PS2_DAT_Pin)           //PA0  杈撳叆
 
-#define CMD_H HAL_GPIO_WritePin(PS2_CMD_GPIO_Port,PS2_CMD_Pin,GPIO_PIN_SET)       //命令位高
-#define CMD_L HAL_GPIO_WritePin(PS2_CMD_GPIO_Port,PS2_CMD_Pin,GPIO_PIN_RESET)        //命令位低
+#define CMD_H HAL_GPIO_WritePin(PS2_CMD_GPIO_Port,PS2_CMD_Pin,GPIO_PIN_SET)       //鍛戒护浣嶉珮
+#define CMD_L HAL_GPIO_WritePin(PS2_CMD_GPIO_Port,PS2_CMD_Pin,GPIO_PIN_RESET)        //鍛戒护浣嶄綆
 
-#define CS_H HAL_GPIO_WritePin(PS2_CS_GPIO_Port,PS2_CS_Pin,GPIO_PIN_SET)       //CS拉高
+#define CS_H HAL_GPIO_WritePin(PS2_CS_GPIO_Port,PS2_CS_Pin,GPIO_PIN_SET)       //CS鎷夐珮
 #define CS_L HAL_GPIO_WritePin(PS2_CS_GPIO_Port,PS2_CS_Pin,GPIO_PIN_RESET)
 
-#define CLK_H HAL_GPIO_WritePin(PS2_CLK_GPIO_Port,PS2_CLK_Pin,GPIO_PIN_SET)     //时钟拉高
-#define CLK_L HAL_GPIO_WritePin(PS2_CLK_GPIO_Port,PS2_CLK_Pin,GPIO_PIN_RESET)      //时钟拉低
+#define CLK_H HAL_GPIO_WritePin(PS2_CLK_GPIO_Port,PS2_CLK_Pin,GPIO_PIN_SET)     //鏃堕挓鎷夐珮
+#define CLK_L HAL_GPIO_WritePin(PS2_CLK_GPIO_Port,PS2_CLK_Pin,GPIO_PIN_RESET)      //鏃堕挓鎷変綆
 
 
 
 ps2_t ps2_getvalue(void);
 void PS2_SetInit(void);
-void PS2_ReadData(void);
+uint8_t PS2_ReadData(void);
+void PS2_ClearInput(void);
 
 #ifdef __cplusplus
 }

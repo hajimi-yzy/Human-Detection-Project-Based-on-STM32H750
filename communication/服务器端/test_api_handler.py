@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import time
 import unittest
 
 import api_handler
@@ -331,6 +332,57 @@ class CellLocationApiTest(unittest.IsolatedAsyncioTestCase):
             api_handler._fetch_cell_location = original_fetch
             api_handler._cell_location_cache.clear()
 
+    async def test_provider_outage_uses_stale_result_for_same_serving_cell(self):
+        original_state = api_handler.get_modem_4g_state
+        original_fetch = api_handler._fetch_and_cache_cell_location
+        old_provider = os.environ.get("CELL_GEOLOCATION_PROVIDER")
+        old_token = os.environ.get("UNWIRED_LOCATION_API_TOKEN")
+        _, _, identities = api_handler._build_unwired_geolocation_request(
+            self.state(), "unit-test-token"
+        )
+        key = api_handler._cell_location_cache_key("unwired", identities)
+
+        async def unreachable(*args):
+            raise api_handler.CellLocationError(
+                502, "cell_geolocation_unreachable"
+            )
+
+        api_handler.get_modem_4g_state = self.state
+        api_handler._fetch_and_cache_cell_location = unreachable
+        api_handler._cell_location_cache.clear()
+        api_handler._cell_location_inflight.clear()
+        api_handler._cell_location_cache[key] = {
+            "cached_at": time.monotonic()
+            - api_handler.UNWIRED_CELL_LOCATION_CACHE_SECONDS - 1,
+            "data": {
+                "provider": "unwired",
+                "lat": 23.2,
+                "lng": 113.3,
+                "accuracy": 500,
+            },
+        }
+        os.environ["CELL_GEOLOCATION_PROVIDER"] = "unwired"
+        os.environ["UNWIRED_LOCATION_API_TOKEN"] = "unit-test-token"
+        try:
+            result = await api_handler._resolve_cell_location()
+        finally:
+            api_handler.get_modem_4g_state = original_state
+            api_handler._fetch_and_cache_cell_location = original_fetch
+            api_handler._cell_location_cache.clear()
+            api_handler._cell_location_inflight.clear()
+            if old_provider is None:
+                os.environ.pop("CELL_GEOLOCATION_PROVIDER", None)
+            else:
+                os.environ["CELL_GEOLOCATION_PROVIDER"] = old_provider
+            if old_token is None:
+                os.environ.pop("UNWIRED_LOCATION_API_TOKEN", None)
+            else:
+                os.environ["UNWIRED_LOCATION_API_TOKEN"] = old_token
+
+        self.assertTrue(result["stale"])
+        self.assertEqual(result["lat"], 23.2)
+        self.assertGreater(result["stale_age_seconds"], 3600)
+
     def test_gps_is_primary_and_cell_is_validation_only(self):
         gps = {
             "online": True, "lat": 10.0, "lng": 20.0,
@@ -411,6 +463,132 @@ class CellLocationApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             body["data"]["cell_error"], "cell_geolocation_not_configured"
         )
+
+    async def test_provider_failure_uses_recent_journal_cell_location(self):
+        class Request:
+            query = {"cell_enabled": "1"}
+
+        original_gps = api_handler.get_gps_data
+        original_resolve = api_handler._resolve_cell_location
+        original_journal = api_handler.event_journal
+        api_handler.get_gps_data = lambda: {
+            "online": True, "lat": None, "lng": None,
+        }
+
+        async def failing():
+            raise api_handler.CellLocationError(
+                502, "cell_geolocation_unreachable"
+            )
+
+        class Journal:
+            @staticmethod
+            def snapshot(limit=None):
+                return {
+                    "events": [{
+                        "timestamp": int(time.time() * 1000) - 60_000,
+                        "location": {
+                            "lat": 23.2,
+                            "lng": 113.3,
+                            "source": "cell",
+                            "accuracy": 500,
+                        },
+                    }],
+                }
+
+        api_handler._resolve_cell_location = failing
+        api_handler.event_journal = Journal()
+        try:
+            response = await api_handler.api_location_latest(Request())
+        finally:
+            api_handler.get_gps_data = original_gps
+            api_handler._resolve_cell_location = original_resolve
+            api_handler.event_journal = original_journal
+
+        body = json.loads(response.text)
+        self.assertEqual(body["data"]["source"], "cell")
+        self.assertTrue(body["data"]["cell"]["stale"])
+        self.assertEqual(
+            body["data"]["cell_error"], "cell_geolocation_unreachable"
+        )
+
+
+class PeriodicLocationEventTest(unittest.IsolatedAsyncioTestCase):
+    async def test_valid_gps_is_recorded_without_cell_lookup(self):
+        captured = []
+        original_gps = api_handler.get_gps_data
+        original_modem = api_handler.get_modem_4g_state
+        original_resolve = api_handler._resolve_cell_location
+        original_journal = api_handler.event_journal
+        api_handler.get_gps_data = lambda: {
+            "online": True,
+            "device_id": "esp32s3-01",
+            "boot_id": "boot-1",
+            "seq": 9,
+            "lat": 23.1,
+            "lng": 113.2,
+        }
+        api_handler.get_modem_4g_state = lambda: {}
+
+        async def forbidden():
+            raise AssertionError("cell lookup must not run with valid GPS")
+
+        class Journal:
+            @staticmethod
+            def upsert(event):
+                captured.append(event)
+                return event
+
+        api_handler._resolve_cell_location = forbidden
+        api_handler.event_journal = Journal()
+        try:
+            await api_handler.record_current_location_event(300)
+        finally:
+            api_handler.get_gps_data = original_gps
+            api_handler.get_modem_4g_state = original_modem
+            api_handler._resolve_cell_location = original_resolve
+            api_handler.event_journal = original_journal
+
+        self.assertEqual(captured[0]["type"], "location")
+        self.assertEqual(captured[0]["location"]["source"], "gps")
+        self.assertEqual(captured[0]["deviceId"], "esp32s3-01")
+
+    async def test_cell_location_is_fallback_when_gps_is_missing(self):
+        captured = []
+        original_gps = api_handler.get_gps_data
+        original_modem = api_handler.get_modem_4g_state
+        original_resolve = api_handler._resolve_cell_location
+        original_journal = api_handler.event_journal
+        api_handler.get_gps_data = lambda: {
+            "online": True,
+            "device_id": "esp32s3-01",
+            "boot_id": "boot-1",
+            "seq": 9,
+            "lat": None,
+            "lng": None,
+        }
+        api_handler.get_modem_4g_state = lambda: {"device_id": "esp32s3-01"}
+
+        async def resolved():
+            return {"lat": 23.2, "lng": 113.3, "accuracy": 500}
+
+        class Journal:
+            @staticmethod
+            def upsert(event):
+                captured.append(event)
+                return event
+
+        api_handler._resolve_cell_location = resolved
+        api_handler.event_journal = Journal()
+        try:
+            await api_handler.record_current_location_event(300)
+        finally:
+            api_handler.get_gps_data = original_gps
+            api_handler.get_modem_4g_state = original_modem
+            api_handler._resolve_cell_location = original_resolve
+            api_handler.event_journal = original_journal
+
+        self.assertEqual(captured[0]["location"]["source"], "cell")
+        self.assertEqual(captured[0]["location"]["accuracy"], 500)
 
 
 if __name__ == "__main__":

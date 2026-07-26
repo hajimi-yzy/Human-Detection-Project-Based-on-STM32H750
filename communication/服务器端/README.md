@@ -35,6 +35,14 @@ the ESP32 is validated and published directly without transcoding.
 - `/api/modem/cell-location`: current LTE-cell lookup result from the configured provider.
 - `/api/location/latest?cell_enabled=0|1`: GPS-primary map position, with optional
   LTE-cell fallback and consistency information.
+- `GET/POST/DELETE /api/events`: shared durable event journal used by every
+  frontend page and login session.
+
+The server records one valid robot position every five minutes, using GPS
+first and LTE-cell positioning only when GPS is unavailable. Records are kept
+in `events.json` beside `server.py`; set `EVENT_JOURNAL_PATH` to move the file.
+`EVENT_LOCATION_INTERVAL_SECONDS` may change the interval for testing but is
+clamped to at least 60 seconds. The journal retains the newest 200 events.
 
 Cell lookup is disabled unless the server process has one supported provider
 configured. Unwired LocationAPI (Asia-Pacific endpoint) uses:

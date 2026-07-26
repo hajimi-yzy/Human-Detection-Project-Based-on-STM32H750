@@ -1,6 +1,6 @@
 #include "my_math.h"
 
-// È«¾Ö±äÁ¿
+// å…¨å±€å˜é‡
 Single_Press single_Press;
 
 void Position3::zero()
@@ -97,7 +97,7 @@ Thetas::Thetas(const float angles[3])
     this->angle[2] = angles[2];
 }
 
-// Èô´ïµ½½çÏŞÔò·µ»Ø1
+// è‹¥è¾¾åˆ°ç•Œé™åˆ™è¿”å›1
 bool value_limit(float &val, float min, float max)
 {
     bool if_reach_bound = false;
@@ -143,9 +143,9 @@ float PID::cal(float current_val, float set_val)
     default:
         break;
     }
-    this->pout = this->kp * this->error[0]; // ±ÈÀıÏî¼ÆËã
-    this->iout = this->ki * this->error[0]; // »ı·ÖÏî¼ÆËã
-    // Î¢·ÖÏî¼ÆËã
+    this->pout = this->kp * this->error[0]; // æ¯”ä¾‹é¡¹è®¡ç®—
+    this->iout = this->ki * this->error[0]; // ç§¯åˆ†é¡¹è®¡ç®—
+    // å¾®åˆ†é¡¹è®¡ç®—
     this->Derror[2] = this->Derror[1];
     this->Derror[1] = this->Derror[0];
     this->Derror[0] = (this->error[0] - this->error[1]);
@@ -165,6 +165,12 @@ void PID::Init(float kp, float ki, float kd, Cir_mode cir_mode)
 void First_order_filter::set_k_filter(float k_filter)
 {
     this->k_filter = k_filter;
+}
+
+void First_order_filter::reset(float value)
+{
+    this->last_input = value;
+    this->out = value;
 }
 
 float First_order_filter::cal(float input)
@@ -226,17 +232,17 @@ uint32_t user_single_key::get_key_index()
 #include "cmsis_os.h"
 user_single_key Single_Press::key_init()
 {
-    vTaskSuspendAll(); //¿ªÆôµ÷¶ÈËø£¬·ÀÖ¹Á½¸öÈÎÎñÍ¬Ê±ÉêÇë°´¼ü
+    vTaskSuspendAll(); //å¼€å¯è°ƒåº¦é”ï¼Œé˜²æ­¢ä¸¤ä¸ªä»»åŠ¡åŒæ—¶ç”³è¯·æŒ‰é”®
     user_single_key ukey = user_single_key(this->key_count);
     this->key_count++;
-    xTaskResumeAll();  //¹Ø±Õµ÷¶ÈËø£¬»Ø¸´ÈÎÎñµ÷¶È
+    xTaskResumeAll();  //å…³é—­è°ƒåº¦é”ï¼Œå›å¤ä»»åŠ¡è°ƒåº¦
     return ukey;
 }
 
-// ÅĞ¶ÏÊÇ·ñÎªµ¥´Î°´ÏÂ°´¼ü
+// åˆ¤æ–­æ˜¯å¦ä¸ºå•æ¬¡æŒ‰ä¸‹æŒ‰é”®
 bool Single_Press::if_single_press(user_single_key ukey, uint8_t key) 
 {
-    if (key_flags[ukey.get_key_index()] == 0 && key == 1) // ¸Õ°´ÏÂ°´¼ü
+    if (key_flags[ukey.get_key_index()] == 0 && key == 1) // åˆšæŒ‰ä¸‹æŒ‰é”®
     {
         key_flags[ukey.get_key_index()] = 1;
         return true;
@@ -248,7 +254,7 @@ bool Single_Press::if_single_press(user_single_key ukey, uint8_t key)
     return false;
 }
 
-// Ñ­»·ÏŞ·ù
+// å¾ªç¯é™å¹…
 float loop_constrain(float Input, float minValue, float maxValue)
 {
     if (maxValue < minValue)

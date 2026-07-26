@@ -20,6 +20,7 @@
 #include "main.h"
 #include "cmsis_os.h"
 #include "dma.h"
+#include "i2c.h"
 #include "spi.h"
 #include "usart.h"
 #include "gpio.h"
@@ -29,9 +30,6 @@
 #include "debug_uart.h"
 #include "dwt_delay_us.h"
 #include "bsp_dwt.h"
-#include "quadspi.h"
-#include "w25qxx_qspi.h"
-#include "bsp_i2c.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -57,41 +55,33 @@
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 void PeriphCommonClock_Config(void);
-static void MPU_Config(void);
 void MX_FREERTOS_Init(void);
 /* USER CODE BEGIN PFP */
-
+/**
+ * @brief       使能STM32H7的L1-Cache, 同时开启D cache的强制透写
+ * @param       无
+ * @retval      无
+ */
+void sys_cache_enable(void)
+{
+    SCB_EnableICache(); /* 使能I-Cache,函数在core_cm7.h里面定义 */
+    SCB_EnableDCache(); /* 使能D-Cache,函数在core_cm7.h里面定义 */
+    SCB->CACR |= 1 << 2;/* 强制D-Cache透写,如不开启透写,实际使用中可能遇到各种问题 */
+}
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
 
 extern uint32_t SystemCoreClock;
-
-__STATIC_INLINE void sys_cache_enable(void)
-{
-#if defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
-    SCB_EnableDCache();
-#endif
-
-#if defined(__ICACHE_PRESENT) && __ICACHE_PRESENT
-    SCB_EnableICache();
-#endif
-}
-
 /**
   * @brief  The application entry point.
   * @retval int
   */
 int main(void)
 {
-    /* 初始化QSPI Flash - 主程序从这里执行，需要先初始化QSPI才能运行 */
-    w25qxx_Init();
-    w25qxx_EnterQPI();
-    w25qxx_Startup(w25qxx_DTRMode);
-
-    SCB->VTOR = 0x90000000;
-    sys_cache_enable();
+ 	SCB->VTOR = 0x90000000; /* 设置中断向量表地址 */
+  sys_cache_enable();
 
   /* MCU Configuration--------------------------------------------------------*/
 
@@ -99,24 +89,39 @@ int main(void)
   HAL_Init();
   /* Configure the system clock */
   SystemClock_Config();
-  MX_DMA_Init();
+	MX_DMA_Init();
   MX_GPIO_Init();
-  /* 硬件初始化 */
-  Debug_UART_Init();
-  DWT_Init(SystemCoreClock / 1000000);
-  DWT_Delay_Init();
-  BSP_I2C_Init();
-  /* 启动FreeRTOS */
-  MX_FREERTOS_Init();  //开始任务
-  osKernelStart(); //开始调度
-  //从此处以下代码不会被执行
+	/************硬件初始化***************/
+	Debug_UART_Init();
+  Debug_UART_Printf("[PWR] PA8 sensor power enabled\r\n");
+  HAL_Delay(50);
+  MX_I2C1_Init();
+  MX_SPI3_Init();
+  Debug_UART_Printf(
+      "[SC16] transport=SPI3 cs=PB7 sck=PC10 miso=PC11 mosi=PB5\r\n");
+  Debug_UART_Printf(
+      "[IO] ai_person=PA11/high gas_do=PC9/high\r\n");
+  Debug_UART_Printf(
+      "[CLOUD] transport=SC16-CHB baud=115200 frame=A55A/v1\r\n");
+	//DWT_Init(HAL_RCC_GetSysClockFreq() / 1000000);
+	DWT_Init(SystemCoreClock / 1000000);
+	DWT_Delay_Init();
+	/************启用FreeRTOS***************/
+	MX_FREERTOS_Init();  //初始化任务
+	osKernelStart(); //开始任务调度
+	//开始任务调度后这里不会被执行
   while (1)
   {
-    HAL_GPIO_TogglePin(LED_GPIO_Port,LED_Pin);
-    HAL_Delay(100);
+		HAL_GPIO_TogglePin(LED_GPIO_Port,LED_Pin);
+		HAL_Delay(100); 
   }
 }
 /* USER CODE END 0 */
+
+/**
+  * @brief  The application entry point.
+  * @retval int
+  */
 
 /**
   * @brief System Clock Configuration
@@ -207,35 +212,6 @@ void PeriphCommonClock_Config(void)
 /* USER CODE BEGIN 4 */
 
 /* USER CODE END 4 */
-
-/* MPU Configuration */
-
-void MPU_Config(void)
-{
-  MPU_Region_InitTypeDef MPU_InitStruct = {0};
-
-  /* Disables the MPU */
-  HAL_MPU_Disable();
-
-  /** Initializes and configures the Region and the memory to be protected
-  */
-  MPU_InitStruct.Enable = MPU_REGION_ENABLE;
-  MPU_InitStruct.Number = MPU_REGION_NUMBER0;
-  MPU_InitStruct.BaseAddress = 0x0;
-  MPU_InitStruct.Size = MPU_REGION_SIZE_4GB;
-  MPU_InitStruct.SubRegionDisable = 0x87;
-  MPU_InitStruct.TypeExtField = MPU_TEX_LEVEL0;
-  MPU_InitStruct.AccessPermission = MPU_REGION_NO_ACCESS;
-  MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
-  MPU_InitStruct.IsShareable = MPU_ACCESS_SHAREABLE;
-  MPU_InitStruct.IsCacheable = MPU_ACCESS_NOT_CACHEABLE;
-  MPU_InitStruct.IsBufferable = MPU_ACCESS_NOT_BUFFERABLE;
-
-  HAL_MPU_ConfigRegion(&MPU_InitStruct);
-  /* Enables the MPU */
-  HAL_MPU_Enable(MPU_PRIVILEGED_DEFAULT);
-
-}
 
 /**
   * @brief  Period elapsed callback in non blocking mode

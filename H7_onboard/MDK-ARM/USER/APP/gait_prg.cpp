@@ -4,25 +4,35 @@
 #include "arm_math.h"
 using namespace std;
 
-// È«¾Ö±äÁ¿
-extern uint32_t LegControl_round; // ¿ØÖÆ»ØºÏ
+// å…¨å±€å˜é‡
+extern uint32_t LegControl_round; // æ§åˆ¶å›åˆ
 
-// º¯Êı
+// å‡½æ•°
 static Position3 fkine(Thetas thetas);
 static Thetas ikine(Position3 &pos);
 
+static float clamp_acos_input(float value)
+{
+    if (value > 1.0f)
+        return 1.0f;
+    if (value < -1.0f)
+        return -1.0f;
+    return value;
+}
+
 void Gait_prg::Init()
 {
-    // ¼ÆËã»úĞµÍÈÏà¶ÔÓÚÆğÊ¼¶ËµÄÄ©¶Ë×ø±ê
+    lift_height_scale = GAIT_LIFT_NORMAL_K;
+    // è®¡ç®—æœºæ¢°è…¿ç›¸å¯¹äºèµ·å§‹ç«¯çš„æœ«ç«¯åæ ‡
     Pws[0] = fkine(Thetas(LEG1_THETA_STAND_1, THETA_STAND_2, THETA_STAND_3));
     Pws[1] = fkine(Thetas(LEG2_THETA_STAND_1, THETA_STAND_2, THETA_STAND_3));
     Pws[2] = fkine(Thetas(LEG3_THETA_STAND_1, THETA_STAND_2, THETA_STAND_3));
     Pws[3] = fkine(Thetas(LEG4_THETA_STAND_1, THETA_STAND_2, THETA_STAND_3));
     Pws[4] = fkine(Thetas(LEG5_THETA_STAND_1, THETA_STAND_2, THETA_STAND_3));
     Pws[5] = fkine(Thetas(LEG6_THETA_STAND_1, THETA_STAND_2, THETA_STAND_3));
-    // Ä¬ÈÏÕ¾Á¢×ø±ê£¬ÕâÀïcopyÒ»·İ
+    // é»˜è®¤ç«™ç«‹åæ ‡ï¼Œè¿™é‡Œcopyä¸€ä»½
     memcpy(Pws_default, Pws, sizeof(Position3) * 6);
-    // ¼ÆËã¸÷¸ö»úĞµÍÈÆğÊ¼¶ËÏà¶ÔÓÚ»úÆ÷ÈËÖĞĞÄµÄ×ø±ê
+    // è®¡ç®—å„ä¸ªæœºæ¢°è…¿èµ·å§‹ç«¯ç›¸å¯¹äºæœºå™¨äººä¸­å¿ƒçš„åæ ‡
     P_legs[0] = Position3(CHASSIS_FRONT_WIDTH / 2, CHASSIS_LEN / 2, 0);
     P_legs[1] = Position3(CHASSIS_WIDTH / 2, 0, 0);
     P_legs[2] = Position3(CHASSIS_FRONT_WIDTH / 2, -CHASSIS_LEN / 2, 0);
@@ -32,7 +42,7 @@ void Gait_prg::Init()
 }
 
 /*
- * ÕıÔË¶¯½âËã
+ * æ­£è¿åŠ¨è§£ç®—
  */
 static Position3 fkine(Thetas thetas)
 {
@@ -44,7 +54,7 @@ static Position3 fkine(Thetas thetas)
 }
 
 /*
- * ÄæÔË¶¯½âËã
+ * é€†è¿åŠ¨è§£ç®—
  */
 static Thetas ikine(Position3 &pos)
 {
@@ -54,8 +64,12 @@ static Thetas ikine(Position3 &pos)
     arm_sqrt_f32(pow(pos1.x, 2) + pow(pos1.y, 2),&R);
     arm_sqrt_f32(pow(pos1.z, 2) + pow((R - LEG_LEN1), 2),&Lr);
     alpha_r = atan(-pos1.z / (R - LEG_LEN1));
-    alpha1 = acos((pow(LEG_LEN2, 2) + pow(Lr, 2) - pow(LEG_LEN3, 2)) / (2 * Lr * LEG_LEN2));
-    alpha2 = acos((pow(Lr, 2) + pow(LEG_LEN3, 2) - pow(LEG_LEN2, 2)) / (2 * Lr * LEG_LEN3));
+    alpha1 = acos(clamp_acos_input(
+        (pow(LEG_LEN2, 2) + pow(Lr, 2) - pow(LEG_LEN3, 2)) /
+        (2 * Lr * LEG_LEN2)));
+    alpha2 = acos(clamp_acos_input(
+        (pow(Lr, 2) + pow(LEG_LEN3, 2) - pow(LEG_LEN2, 2)) /
+        (2 * Lr * LEG_LEN3)));
     Thetas thetas(atan2(pos1.y, pos1.x), alpha1 - alpha_r, -(alpha1 + alpha2));
     return thetas;
 }
@@ -74,9 +88,9 @@ void Gait_prg::set_body_rotate_angle(Position3 &rotate_angle)
 }
 
 /*
- *@brief Í¨¹ı»úÉíĞı×ª½Ç¶È£¬¼ÆËã»úĞµÍÈÄ©¶ËÎ»ÖÃ
- *@param point ÍÈÄ©¶ËÏà¶ÔÓÚÆğÊ¼¶ËµÄ×ø±ê£¬
- *@param index ÍÈµÄ±àºÅ
+ *@brief é€šè¿‡æœºèº«æ—‹è½¬è§’åº¦ï¼Œè®¡ç®—æœºæ¢°è…¿æœ«ç«¯ä½ç½®
+ *@param point è…¿æœ«ç«¯ç›¸å¯¹äºèµ·å§‹ç«¯çš„åæ ‡ï¼Œ
+ *@param index è…¿çš„ç¼–å·
  */
 Position3 Gait_prg::hexapod_rotate(Position3 &point, uint32_t index)
 {
@@ -84,7 +98,7 @@ Position3 Gait_prg::hexapod_rotate(Position3 &point, uint32_t index)
     static float cos_rotate_angle_x,cos_rotate_angle_y,cos_rotate_angle_z,
                  sin_rotate_angle_x,sin_rotate_angle_y,sin_rotate_angle_z;
     static uint32_t last_LegControl_round;
-    if(LegControl_round!=last_LegControl_round)  //¼õÉÙÖØ¸´ÔËËã
+    if(LegControl_round!=last_LegControl_round)  //å‡å°‘é‡å¤è¿ç®—
     {
         cos_rotate_angle_x = arm_cos_f32(rotate_angle.x);
         cos_rotate_angle_y = arm_cos_f32(rotate_angle.y); 
@@ -103,8 +117,8 @@ Position3 Gait_prg::hexapod_rotate(Position3 &point, uint32_t index)
 }
 
 /*
- *@brief ÉèÖÃ»úÆ÷ÈË¸ß¶È
- *@param height »úÆ÷ÈËµÄ¸ß¶È
+ *@brief è®¾ç½®æœºå™¨äººé«˜åº¦
+ *@param height æœºå™¨äººçš„é«˜åº¦
  */
 void Gait_prg::set_height(float height)
 {
@@ -115,8 +129,8 @@ void Gait_prg::set_height(float height)
 }
 
 /*
- *@brief ÉèÖÃ»úÆ÷ÈËÉíÌåÎ»ÖÃ
- *@param body_pos »úÆ÷ÈËµÄÉíÌåÎ»ÖÃ
+ *@brief è®¾ç½®æœºå™¨äººèº«ä½“ä½ç½®
+ *@param body_pos æœºå™¨äººçš„èº«ä½“ä½ç½®
  */
 void Gait_prg::set_body_position(Position3 &body_pos)
 {
@@ -128,22 +142,28 @@ void Gait_prg::set_body_position(Position3 &body_pos)
 }
 
 /*
- *@brief ÉèÖÃ»úÆ÷ÈËËÙ¶È
- *@param velocity »úÆ÷ÈËËÙ¶È
+ *@brief è®¾ç½®æœºå™¨äººé€Ÿåº¦
+ *@param velocity æœºå™¨äººé€Ÿåº¦
  */
 void Gait_prg::set_velocity(Velocity &velocity)
 {
     this->velocity = velocity;
 }
 
+void Gait_prg::set_offroad_mode(uint8_t enabled)
+{
+    lift_height_scale =
+        enabled ? GAIT_LIFT_OFFROAD_K : GAIT_LIFT_NORMAL_K;
+}
+
 /*
- * ¼ÆËãÔ²ĞÄÎ»ÖÃºÍ²½·¥´óĞ¡ÒÑ¼°²½·¥Ö´ĞĞÊ±¼ä
+ * è®¡ç®—åœ†å¿ƒä½ç½®å’Œæ­¥ä¼å¤§å°å·²åŠæ­¥ä¼æ‰§è¡Œæ—¶é—´
  */
 float module_speed;
 
 void Gait_prg::CEN_and_pace_cal()
 {
-    // Êı¾İÔ¤´¦Àí£¬±ÜÃâ³öÏÖ0
+    // æ•°æ®é¢„å¤„ç†ï¼Œé¿å…å‡ºç°0
     if (velocity.Vx == 0)
         velocity.Vx += 0.001f;
     if (velocity.Vy == 0)
@@ -157,102 +177,102 @@ void Gait_prg::CEN_and_pace_cal()
         velocity.Vy = -velocity.Vy;
     }
 
-    // ¼ÆËãÔ²ĞÄÄ£³¤
+    // è®¡ç®—åœ†å¿ƒæ¨¡é•¿
     float module_CEN = K_CEN / velocity.omega * sqrt(pow(velocity.Vx, 2) + pow(velocity.Vy, 2));
     Velocity velocity_s; 
-    // Ğı×ª90¶È
+    // æ—‹è½¬90åº¦
     velocity_s.Vx = -velocity.Vy;
     velocity_s.Vy = velocity.Vx;
     if (velocity_s.Vx >= 0)
         CEN.x = sqrt(pow(module_CEN, 2) / (1 + pow(velocity.Vx, 2) / pow(velocity.Vy, 2)));
     else
         CEN.x = -sqrt(pow(module_CEN, 2) / (1 + pow(velocity.Vx, 2) / pow(velocity.Vy, 2)));
-    // ¼ÆËã²½·¥´óĞ¡
+    // è®¡ç®—æ­¥ä¼å¤§å°
     module_speed = pow(pow(velocity.Vx, 2) + pow(velocity.Vy, 2) + pow(velocity.omega, 2), 1.0f / 2);
     if (module_speed > MAX_SPEED)
-        module_speed = MAX_SPEED; // ÏŞÖÆËÙ¶È
+        module_speed = MAX_SPEED; // é™åˆ¶é€Ÿåº¦
 
     switch (gait_mode)
     {
-        case TRIPOD: //Èı½Ç²½Ì¬
+        case TRIPOD: //ä¸‰è§’æ­¥æ€
             module_speed = module_speed;
             break;
-        case QUADPOD:   //ËÄ½Ç²½Ì¬
+        case QUADPOD:   //å››è§’æ­¥æ€
             module_speed /=1.5f;
             break;     
-        case PENTAPOD:  //Îå½Ç²½Ì¬
+        case PENTAPOD:  //äº”è§’æ­¥æ€
             module_speed /=3.f;
             break;
         default:
             break;
     }
     R_pace = KR_2 * module_speed;
-    // ¼ÆËã²½·¥Ê±¼ä
+    // è®¡ç®—æ­¥ä¼æ—¶é—´
     if (R_pace > MAX_R_PACE)
-        this->pace_time = PACE_TIME_DEFALUT / (R_pace / MAX_R_PACE); // Èô³¬¹ı×î´ó²½·¥´óĞ¡ÔòËõĞ¡²½·¥Ê±¼ä
+        this->pace_time = PACE_TIME_DEFALUT / (R_pace / MAX_R_PACE); // è‹¥è¶…è¿‡æœ€å¤§æ­¥ä¼å¤§å°åˆ™ç¼©å°æ­¥ä¼æ—¶é—´
     else
-        this->pace_time = PACE_TIME_DEFALUT; // ÈôĞ¡ÓÚ×î´ó²½·¥´óĞ¡Ôò¹Ì¶¨²½·¥Ê±¼ä
+        this->pace_time = PACE_TIME_DEFALUT; // è‹¥å°äºæœ€å¤§æ­¥ä¼å¤§å°åˆ™å›ºå®šæ­¥ä¼æ—¶é—´
     if (R_pace > MAX_R_PACE)
-        R_pace = MAX_R_PACE; // ÏŞÖÆ²½·¥´óĞ¡
+        R_pace = MAX_R_PACE; // é™åˆ¶æ­¥ä¼å¤§å°
     CEN.y = -CEN.x * velocity.Vx / velocity.Vy;
 }
 
 /*
- * ²½Ì¬¹æ»®
+ * æ­¥æ€è§„åˆ’
  */
 void Gait_prg::gait_proggraming()
 {
-    Position3 Vec_CEN2leg_ends[6];    // Ô²ĞÄµ½ÍÈ²¿Ä©¶ËµÄÏòÁ¿
-    static float angle_off[6];        // Ô²ĞÄÓë»úĞµÍÈÄ©¶ËµÄ¼Ğ½Ç
-    static float norm_CEN2legs[6];    // Ô²ĞÄµ½»úĞµÍÈÄ©¶ËµÄÄ£³¤
-    static float Rp_ratios[6];        // ¸÷¸ö»úĞµÍÈ²½Ì¬¹æ»®µÄ´óĞ¡±ÈÀı
-    Position3 Vec_Leg_Start2CEN_s[6]; // ÍÈ²¿ÆğÊ¼¶Ëµ½Ô²ĞÄÆğÊ¼¶ËµÄÏòÁ¿
+    Position3 Vec_CEN2leg_ends[6];    // åœ†å¿ƒåˆ°è…¿éƒ¨æœ«ç«¯çš„å‘é‡
+    static float angle_off[6];        // åœ†å¿ƒä¸æœºæ¢°è…¿æœ«ç«¯çš„å¤¹è§’
+    static float norm_CEN2legs[6];    // åœ†å¿ƒåˆ°æœºæ¢°è…¿æœ«ç«¯çš„æ¨¡é•¿
+    static float Rp_ratios[6];        // å„ä¸ªæœºæ¢°è…¿æ­¥æ€è§„åˆ’çš„å¤§å°æ¯”ä¾‹
+    Position3 Vec_Leg_Start2CEN_s[6]; // è…¿éƒ¨èµ·å§‹ç«¯åˆ°åœ†å¿ƒèµ·å§‹ç«¯çš„å‘é‡
     for (int i = 0; i < 6; i++)
     {
-        Vec_CEN2leg_ends[i] = Pws[i] + P_legs[i] - CEN;                                         // ¼ÆËãÔ²ĞÄµ½Ã¿¸öÍÈ²¿Ä©¶ËµÄÏòÁ¿
-        angle_off[i] = atan2(Vec_CEN2leg_ends[i].y, Vec_CEN2leg_ends[i].x);                     // ¼ÆËãÔ²ĞÄÓë»úĞµÍÈÄ©¶ËµÄ¼Ğ½Ç
-        norm_CEN2legs[i] = sqrt(pow(Vec_CEN2leg_ends[i].x, 2) + pow(Vec_CEN2leg_ends[i].y, 2)); // ¼ÆËãÔ²ĞÄÓë»úĞµÍÈÄ©¶ËµÄÄ£³¤
-        Vec_Leg_Start2CEN_s[i] = CEN - P_legs[i];                                               // ¼ÆËãÍÈ²¿ÆğÊ¼¶Ëµ½Ô²ĞÄÆğÊ¼¶ËµÄÏòÁ¿
+        Vec_CEN2leg_ends[i] = Pws[i] + P_legs[i] - CEN;                                         // è®¡ç®—åœ†å¿ƒåˆ°æ¯ä¸ªè…¿éƒ¨æœ«ç«¯çš„å‘é‡
+        angle_off[i] = atan2(Vec_CEN2leg_ends[i].y, Vec_CEN2leg_ends[i].x);                     // è®¡ç®—åœ†å¿ƒä¸æœºæ¢°è…¿æœ«ç«¯çš„å¤¹è§’
+        norm_CEN2legs[i] = sqrt(pow(Vec_CEN2leg_ends[i].x, 2) + pow(Vec_CEN2leg_ends[i].y, 2)); // è®¡ç®—åœ†å¿ƒä¸æœºæ¢°è…¿æœ«ç«¯çš„æ¨¡é•¿
+        Vec_Leg_Start2CEN_s[i] = CEN - P_legs[i];                                               // è®¡ç®—è…¿éƒ¨èµ·å§‹ç«¯åˆ°åœ†å¿ƒèµ·å§‹ç«¯çš„å‘é‡
     }
     float max_norm_CEN2legs = 0;
     for (int i = 0; i < 6; i++)
         if (norm_CEN2legs[i] > max_norm_CEN2legs)
-            max_norm_CEN2legs = norm_CEN2legs[i]; // Ñ¡³ö×î´óÄ£³¤
+            max_norm_CEN2legs = norm_CEN2legs[i]; // é€‰å‡ºæœ€å¤§æ¨¡é•¿
 
-    static float R_paces[6]; // ¸÷¸ö»úĞµÍÈµÄ²½³¤
+    static float R_paces[6]; // å„ä¸ªæœºæ¢°è…¿çš„æ­¥é•¿
     for (int i = 0; i < 6; i++)
     {                             
-        Rp_ratios[i] = norm_CEN2legs[i] / max_norm_CEN2legs; // ¼ÆËã¸÷¸ö»úĞµÍÈ²½Ì¬¹æ»®µÄ´óĞ¡±ÈÀı
-        R_paces[i] = Rp_ratios[i] * R_pace;                  // ¼ÆËã¸÷¸ö»úĞµÍÈ²½Ì¬µÄ´óĞ¡
+        Rp_ratios[i] = norm_CEN2legs[i] / max_norm_CEN2legs; // è®¡ç®—å„ä¸ªæœºæ¢°è…¿æ­¥æ€è§„åˆ’çš„å¤§å°æ¯”ä¾‹
+        R_paces[i] = Rp_ratios[i] * R_pace;                  // è®¡ç®—å„ä¸ªæœºæ¢°è…¿æ­¥æ€çš„å¤§å°
     }
-    float d_theta = 2 * R_paces[0] / norm_CEN2legs[0]; // ¼ÆËã»úĞµÍÈ×ßÒ»²½ÈÆÔ²ĞÄ¹ÕµÄ½Ç¶È£¬Ëæ±ãÄÃÒ»×éÊı¾İÀ´Ëã¾ÍĞĞ
+    float d_theta = 2 * R_paces[0] / norm_CEN2legs[0]; // è®¡ç®—æœºæ¢°è…¿èµ°ä¸€æ­¥ç»•åœ†å¿ƒæ‹çš„è§’åº¦ï¼Œéšä¾¿æ‹¿ä¸€ç»„æ•°æ®æ¥ç®—å°±è¡Œ
     float step_size = d_theta / (N_POINTS / 2);
 
-    /*************²½Ì¬***************/
-    static float angle_t;   // ÓÃÓÚ¼ÆËã¸ÃµãµÄ½Ç¶È
-    static float y_temp;    // ÓÃÓÚ¼ÆËãzÖá¸ß¶ÈµÄÁÙÊ±±äÁ¿
-    static Position3 point; // ÓÃÓÚ´æ´¢Ä©¶Ë×ø±êµã
-    float sp_phase_ratio=0; //Ö§³ÅÏàÕ¼±È(support phase ratio)
+    /*************æ­¥æ€***************/
+    static float angle_t;   // ç”¨äºè®¡ç®—è¯¥ç‚¹çš„è§’åº¦
+    static float y_temp;    // ç”¨äºè®¡ç®—zè½´é«˜åº¦çš„ä¸´æ—¶å˜é‡
+    static Position3 point; // ç”¨äºå­˜å‚¨æœ«ç«¯åæ ‡ç‚¹
+    float sp_phase_ratio=0; //æ”¯æ’‘ç›¸å æ¯”(support phase ratio)
     uint32_t temp_round = 0;
     for (int i = 0; i < 6; i++)
     {
-        //ÏÈÈ·¶¨Ã¿ÌõÍÈµÄ»ØºÏÊı
+        //å…ˆç¡®å®šæ¯æ¡è…¿çš„å›åˆæ•°
         switch (gait_mode)
         {
-        case TRIPOD: //Èı½Ç²½Ì¬
+        case TRIPOD: //ä¸‰è§’æ­¥æ€
             sp_phase_ratio = 0.5;   //1./2
             if (i == 0 || i == 2 || i == 4)
                 temp_round = LegControl_round;
             else
                 temp_round = (LegControl_round + N_POINTS / 2) % N_POINTS;
             break;
-        case QUADPOD: //ËÄ½Ç²½Ì¬
+        case QUADPOD: //å››è§’æ­¥æ€
             sp_phase_ratio = 2./3;   //2./3
             if (i == 0 || i == 4)       temp_round =  LegControl_round;
             else if (i == 1 || i == 5)  temp_round = (LegControl_round + N_POINTS / 3) % N_POINTS;
             else if (i == 2 || i == 3)  temp_round = (LegControl_round + 2 * N_POINTS / 3) % N_POINTS;
             break;
-        case PENTAPOD:  //Îå½Ç²½Ì¬
+        case PENTAPOD:  //äº”è§’æ­¥æ€
             sp_phase_ratio = 5./6;  //5./6
             if (i == 0 || i == 1 || i == 2)
                 temp_round = (LegControl_round + N_POINTS / 6 * 2 * i) % N_POINTS;
@@ -262,20 +282,21 @@ void Gait_prg::gait_proggraming()
         default:
             break;
         }
-        if (temp_round <= N_POINTS * sp_phase_ratio) // »­ÏÂ°ëÔ²
+        if (temp_round <= N_POINTS * sp_phase_ratio) // ç”»ä¸‹åŠåœ†
         {
-            angle_t = angle_off[i] + d_theta / 2 - step_size * (1 / (2 * sp_phase_ratio)) * temp_round;  // ¼ÆËãÕâ¸öµãµÄ½Ç¶È
-            point.x = Vec_Leg_Start2CEN_s[i].x + norm_CEN2legs[i] * cos(angle_t); // ¼ÆËãÕâ¸öµãµÄxÖá×ø±ê(Ïà¶ÔÓÚ»úĞµÍÈÆğÊ¼¶Ë)
-            point.y = Vec_Leg_Start2CEN_s[i].y + norm_CEN2legs[i] * sin(angle_t); // ¼ÆËãÕâ¸öµãµÄyÖá×ø±ê(Ïà¶ÔÓÚ»úĞµÍÈÆğÊ¼¶Ë)
-            point.z = Pws[i].z;                                                   // ¶¯×÷Ç°°ë²¿·ÖÌù×ÅµØÃæ£¬¹ÊÈ¡Õ¾Á¢Ê±µÄzÖá×ø±ê
+            angle_t = angle_off[i] + d_theta / 2 - step_size * (1 / (2 * sp_phase_ratio)) * temp_round;  // è®¡ç®—è¿™ä¸ªç‚¹çš„è§’åº¦
+            point.x = Vec_Leg_Start2CEN_s[i].x + norm_CEN2legs[i] * cos(angle_t); // è®¡ç®—è¿™ä¸ªç‚¹çš„xè½´åæ ‡(ç›¸å¯¹äºæœºæ¢°è…¿èµ·å§‹ç«¯)
+            point.y = Vec_Leg_Start2CEN_s[i].y + norm_CEN2legs[i] * sin(angle_t); // è®¡ç®—è¿™ä¸ªç‚¹çš„yè½´åæ ‡(ç›¸å¯¹äºæœºæ¢°è…¿èµ·å§‹ç«¯)
+            point.z = Pws[i].z;                                                   // åŠ¨ä½œå‰åŠéƒ¨åˆ†è´´ç€åœ°é¢ï¼Œæ•…å–ç«™ç«‹æ—¶çš„zè½´åæ ‡
         }
-        else //»­ÉÏ°ëÔ²
+        else //ç”»ä¸ŠåŠåœ†
         {
-            angle_t = angle_off[i] - d_theta / 2 + step_size * (1 / (2 * (1 - sp_phase_ratio))) * (temp_round - N_POINTS * sp_phase_ratio); // ¼ÆËãÕâ¸öµãµÄ½Ç¶È
-            point.x = Vec_Leg_Start2CEN_s[i].x + norm_CEN2legs[i] * cos(angle_t);                 // ¼ÆËãÕâ¸öµãµÄxÖá×ø±ê(Ïà¶ÔÓÚ»úĞµÍÈÆğÊ¼¶Ë)
-            point.y = Vec_Leg_Start2CEN_s[i].y + norm_CEN2legs[i] * sin(angle_t);                 // ¼ÆËãÕâ¸öµãµÄyÖá×ø±ê(Ïà¶ÔÓÚ»úĞµÍÈÆğÊ¼¶Ë)
+            angle_t = angle_off[i] - d_theta / 2 + step_size * (1 / (2 * (1 - sp_phase_ratio))) * (temp_round - N_POINTS * sp_phase_ratio); // è®¡ç®—è¿™ä¸ªç‚¹çš„è§’åº¦
+            point.x = Vec_Leg_Start2CEN_s[i].x + norm_CEN2legs[i] * cos(angle_t);                 // è®¡ç®—è¿™ä¸ªç‚¹çš„xè½´åæ ‡(ç›¸å¯¹äºæœºæ¢°è…¿èµ·å§‹ç«¯)
+            point.y = Vec_Leg_Start2CEN_s[i].y + norm_CEN2legs[i] * sin(angle_t);                 // è®¡ç®—è¿™ä¸ªç‚¹çš„yè½´åæ ‡(ç›¸å¯¹äºæœºæ¢°è…¿èµ·å§‹ç«¯)
             y_temp = (double)(temp_round - N_POINTS * sp_phase_ratio) / (double)(N_POINTS * (1 - sp_phase_ratio)) * PI;
-            point.z = R_pace*sin(y_temp) * Kz * Rp_ratios[i] + Pws[i].z;
+            point.z = R_pace * sin(y_temp) * lift_height_scale *
+                      Rp_ratios[i] + Pws[i].z;
         }
         point = hexapod_rotate(point, i);
         actions[i].thetas[LegControl_round] = ikine(point);

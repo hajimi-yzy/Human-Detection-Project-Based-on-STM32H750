@@ -1,12 +1,12 @@
 <template>
-  <div class="control-bar" :style="barStyle">
-    <!-- PS2 十字键 -->
+  <div class="control-bar" :class="{ embedded, mobile }" :style="barStyle" aria-label="机器人方向控制器">
     <div class="dpad-grid">
       <button
         v-for="btn in buttons.dpad"
         :key="btn.key"
         class="ps2-btn dpad-btn"
         :class="[btn.class, { active: activeKeys.has(btn.key) }]"
+        :aria-label="btn.button || '方向键中心'"
         @pointerdown.prevent="onBtnPress(btn)"
         @pointerup.prevent="onBtnRelease(btn.key)"
         @pointerleave.prevent="onBtnRelease(btn.key)"
@@ -14,59 +14,13 @@
       >
         {{ btn.label }}
       </button>
+      <span class="dpad-center" aria-hidden="true"></span>
     </div>
 
-    <!-- Select / Start + 状态 -->
-    <div class="flex flex-col items-center gap-0.5 mx-1">
-      <div class="flex gap-1">
-        <button
-          v-for="btn in buttons.center"
-          :key="btn.key"
-          class="ps2-btn px-1.5 py-0.5 text-[9px] rounded-full"
-          :class="[btn.color || '', { active: activeKeys.has(btn.key) }]"
-          @pointerdown.prevent="onBtnPress(btn)"
-          @pointerup.prevent="onBtnRelease(btn.key)"
-          @pointerleave.prevent="onBtnRelease(btn.key)"
-          @pointercancel.prevent="onBtnRelease(btn.key)"
-        >
-          {{ btn.label }}
-        </button>
-      </div>
-      <div class="flex items-center gap-1 text-[9px]" style="color: var(--text-tertiary)">
+    <div class="center-controls flex flex-col items-center gap-0.5 mx-1">
+      <div class="control-device-state flex items-center gap-1 text-[9px]" style="color: var(--text-tertiary)">
         <span class="w-1.5 h-1.5 rounded-full" :class="deviceOnline ? 'bg-green-400' : 'bg-red-400'"></span>
-        {{ deviceOnline ? '设备在线' : (wsConnected ? '设备离线' : '服务器未连接') }}
-      </div>
-    </div>
-
-    <!-- 功能键 + 肩键 -->
-    <div class="flex flex-col gap-0.5">
-      <div class="flex justify-between px-0.5">
-        <button
-          v-for="btn in buttons.shoulders"
-          :key="btn.key"
-          class="ps2-btn px-1.5 py-px text-[9px] rounded"
-          :class="{ active: activeKeys.has(btn.key) }"
-          @pointerdown.prevent="onBtnPress(btn)"
-          @pointerup.prevent="onBtnRelease(btn.key)"
-          @pointerleave.prevent="onBtnRelease(btn.key)"
-          @pointercancel.prevent="onBtnRelease(btn.key)"
-        >
-          {{ btn.label }}
-        </button>
-      </div>
-      <div class="action-grid">
-        <button
-          v-for="btn in buttons.actions"
-          :key="btn.key"
-          class="ps2-btn action-btn text-xs"
-          :class="[btn.color, { active: activeKeys.has(btn.key) }]"
-          @pointerdown.prevent="onBtnPress(btn)"
-          @pointerup.prevent="onBtnRelease(btn.key)"
-          @pointerleave.prevent="onBtnRelease(btn.key)"
-          @pointercancel.prevent="onBtnRelease(btn.key)"
-        >
-          {{ btn.label }}
-        </button>
+        {{ deviceOnline ? '机器人已连接' : '机器人未连接' }}
       </div>
     </div>
   </div>
@@ -81,12 +35,14 @@ import { useSensorStore } from '@/composables/useSensorStore'
 const props = defineProps({
   leftInset: { type: Number, default: 0 },
   rightInset: { type: Number, default: 0 },
+  embedded: { type: Boolean, default: false },
+  mobile: { type: Boolean, default: false },
 })
 
-const barStyle = computed(() => ({
+const barStyle = computed(() => (props.embedded ? {} : ({
   paddingLeft: `${props.leftInset + 14}px`,
   paddingRight: `${props.rightInset + 14}px`,
-}))
+})))
 
 const { sendCommand, connected: wsConnected } = useControlChannel()
 const { online: deviceOnline } = useSensorStore()
@@ -98,7 +54,12 @@ const flatButtons = Object.values(buttons).flat()
 const buttonByName = new Map(
   flatButtons.filter(btn => btn.button).map(btn => [btn.button, btn]),
 )
-const directionButtons = new Set(['PAD_UP', 'PAD_RIGHT', 'PAD_DOWN', 'PAD_LEFT'])
+const oppositeDirection = {
+  PAD_UP: 'PAD_DOWN',
+  PAD_DOWN: 'PAD_UP',
+  PAD_LEFT: 'PAD_RIGHT',
+  PAD_RIGHT: 'PAD_LEFT',
+}
 
 function sendButtonState(button, state) {
   sendCommand('ps2_button', { button, state })
@@ -107,12 +68,9 @@ function sendButtonState(button, state) {
 function onBtnPress(btn) {
   if (!btn.button || activeKeys.has(btn.key)) return
 
-  if (directionButtons.has(btn.button)) {
-    for (const activeKey of [...activeKeys]) {
-      if (activeKey !== btn.key && directionButtons.has(activeKey)) {
-        onBtnRelease(activeKey)
-      }
-    }
+  const opposite = buttonByName.get(oppositeDirection[btn.button])
+  if (opposite && activeKeys.has(opposite.key)) {
+    onBtnRelease(opposite.key)
   }
 
   activeKeys.add(btn.key)
@@ -165,8 +123,12 @@ function onKeyUp(e) {
 
 function releaseAllButtons() {
   for (const key of [...activeKeys]) onBtnRelease(key)
+  for (const timer of repeatTimers.values()) clearInterval(timer)
+  repeatTimers.clear()
   for (const key of Object.keys(keyToBtnKey)) delete keyToBtnKey[key]
 }
+
+defineExpose({ releaseAllButtons })
 
 function onVisibilityChange() {
   if (document.visibilityState === 'hidden') releaseAllButtons()
@@ -182,6 +144,8 @@ onMounted(() => {
   window.addEventListener('blur', releaseAllButtons)
   window.addEventListener('pagehide', releaseAllButtons)
   window.addEventListener('beforeunload', releaseAllButtons)
+  window.addEventListener('orientationchange', releaseAllButtons)
+  document.addEventListener('pointercancel', releaseAllButtons, true)
   document.addEventListener('visibilitychange', onVisibilityChange)
 })
 onUnmounted(() => {
@@ -191,6 +155,8 @@ onUnmounted(() => {
   window.removeEventListener('blur', releaseAllButtons)
   window.removeEventListener('pagehide', releaseAllButtons)
   window.removeEventListener('beforeunload', releaseAllButtons)
+  window.removeEventListener('orientationchange', releaseAllButtons)
+  document.removeEventListener('pointercancel', releaseAllButtons, true)
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 </script>
@@ -213,6 +179,18 @@ onUnmounted(() => {
   box-shadow: 0 -4px 24px rgba(0,0,0,0.08);
 }
 
+.control-bar.embedded {
+  position: relative;
+  inset: auto;
+  z-index: 1;
+  width: 100%;
+  height: auto;
+  min-height: 90px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0,0,0,.12);
+}
+
 .dpad-grid {
   display: grid;
   grid-template-columns: 24px 24px 24px;
@@ -231,21 +209,44 @@ onUnmounted(() => {
   border-radius: 6px;
 }
 
-.action-grid {
-  display: grid;
-  grid-template-columns: 26px 26px;
-  grid-template-rows: 26px 26px;
+.control-bar.mobile {
+  min-height: 164px;
+  justify-content: space-around;
+  gap: 8px;
+  padding: 12px 10px calc(12px + env(safe-area-inset-bottom));
+  touch-action: none;
+}
+.control-bar.mobile .dpad-grid {
+  grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(3, 44px);
   gap: 2px;
 }
-.action-btn {
-  width: 26px; height: 26px;
-  border-radius: 50% !important;
-  font-size: 11px;
+.control-bar.mobile .dpad-btn {
+  width: 44px;
+  height: 44px;
+  font-size: 16px;
+  border-radius: 10px;
+}
+.control-bar.mobile .center-controls {
+  align-self: stretch;
+  justify-content: center;
+  min-width: 66px;
+  margin: 0;
+}
+.control-bar.mobile .control-device-state {
+  max-width: 74px;
+  margin-top: 5px;
+  line-height: 1.25;
+  text-align: center;
 }
 @media (max-width: 600px) {
   .control-bar {
     gap: 3px;
     padding: 4px 6px !important;
+  }
+  .control-bar.mobile {
+    gap: 5px;
+    padding: 10px 5px calc(10px + env(safe-area-inset-bottom)) !important;
   }
 }
 </style>

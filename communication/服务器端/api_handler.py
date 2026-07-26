@@ -9,6 +9,7 @@ import aiohttp
 from aiohttp import web
 
 from device_registry import device_registry
+from event_store import event_journal
 from mjpeg_server import get_latest_jpeg
 from udp_sensor_receiver import (
     get_ap_stream_state,
@@ -25,10 +26,13 @@ _cell_location_cache = {}
 _cell_location_inflight = {}
 CELL_LOCATION_CACHE_SECONDS = 300
 UNWIRED_CELL_LOCATION_CACHE_SECONDS = 3600
+CELL_LOCATION_STALE_SECONDS = 7 * 24 * 60 * 60
+JOURNAL_CELL_LOCATION_MAX_AGE_MS = 24 * 60 * 60 * 1000
 UNWIRED_LOCATION_API_URL = 'https://ap1.unwiredlabs.com/v2/process'
 
 
 def setup_api_routes(app):
+    app.router.add_options('/api/{tail:.*}', api_options)
     app.router.add_post('/api/auth/login', api_login)
     app.router.add_get('/api/video/stream', api_video_stream_info)
     app.router.add_get('/api/video/snapshot', api_video_snapshot)
@@ -37,9 +41,16 @@ def setup_api_routes(app):
     app.router.add_get('/api/telemetry/latest', api_telemetry_latest)
     app.router.add_get('/api/modem/cell-location', api_modem_cell_location)
     app.router.add_get('/api/location/latest', api_location_latest)
+    app.router.add_get('/api/events', api_events)
+    app.router.add_post('/api/events', api_event_upsert)
+    app.router.add_delete('/api/events', api_events_clear)
     app.router.add_get('/api/devices', api_devices)
     app.router.add_get('/api/health', api_health)
     app.router.add_get('/api/ready', api_ready)
+
+
+async def api_options(request):
+    return web.Response(status=204)
 
 
 async def api_login(request):
@@ -523,7 +534,60 @@ async def _resolve_cell_location():
         )
     # One disconnected browser request must not cancel the provider request
     # shared by other tabs that are waiting for the same cell identity.
-    return await asyncio.shield(task)
+    try:
+        return await asyncio.shield(task)
+    except CellLocationError as error:
+        # A temporary provider outage must not erase a location that was
+        # successfully resolved for the same serving cell. The stale marker is
+        # surfaced to the UI so it is never mistaken for a live lookup.
+        age = (
+            time.monotonic() - cached['cached_at']
+            if cached is not None else None
+        )
+        if (
+            error.message == 'cell_geolocation_unreachable'
+            and cached is not None
+            and age is not None
+            and age <= CELL_LOCATION_STALE_SECONDS
+        ):
+            stale = dict(cached['data'])
+            stale['stale'] = True
+            stale['stale_age_seconds'] = round(age, 1)
+            return stale
+        raise
+
+
+def _latest_journal_cell_location():
+    """Return a bounded last-known cell result from the durable event journal."""
+    now_ms = int(time.time() * 1000)
+    for event in event_journal.snapshot(limit=200).get('events', []):
+        location = event.get('location')
+        if not isinstance(location, dict) or location.get('source') != 'cell':
+            continue
+        timestamp = event.get('timestamp')
+        if not isinstance(timestamp, (int, float)):
+            continue
+        age_ms = max(0, now_ms - int(timestamp))
+        if age_ms > JOURNAL_CELL_LOCATION_MAX_AGE_MS:
+            continue
+        lat = location.get('lat')
+        lng = location.get('lng')
+        if (
+            not _valid_location_coordinate(lat, -90, 90)
+            or not _valid_location_coordinate(lng, -180, 180)
+        ):
+            continue
+        return {
+            'lat': lat,
+            'lng': lng,
+            'accuracy': location.get('accuracy'),
+            'provider': 'event_journal',
+            'cells_used': 0,
+            'stale': True,
+            'stale_age_seconds': round(age_ms / 1000, 1),
+            'cell': None,
+        }
+    return None
 
 
 async def api_modem_cell_location(request):
@@ -642,10 +706,93 @@ async def api_location_latest(request):
             # unavailable, so surface the stable error code without failing
             # the entire positioning endpoint.
             cell_error = error.message
+            cell = _latest_journal_cell_location()
     return web.json_response({
         'code': 200,
         'data': _compose_location_result(gps, cell_enabled, cell, cell_error),
     })
+
+
+async def record_current_location_event(interval_seconds=300):
+    gps = get_gps_data()
+    modem = get_modem_4g_state()
+    location = None
+    source = None
+    if _valid_gps_coordinate(gps):
+        source = 'gps'
+        location = {'lat': gps['lat'], 'lng': gps['lng'], 'source': source}
+    else:
+        try:
+            cell = await _resolve_cell_location()
+        except CellLocationError:
+            return None
+        source = 'cell'
+        location = {
+            'lat': cell['lat'],
+            'lng': cell['lng'],
+            'source': source,
+            'accuracy': cell.get('accuracy'),
+        }
+
+    now_ms = int(time.time() * 1000)
+    device_id = gps.get('device_id') or modem.get('device_id') or 'unknown'
+    bucket = int(time.time() // interval_seconds)
+    return event_journal.upsert({
+        'id': f'location-{device_id}-{bucket}',
+        'type': 'location',
+        'timestamp': now_ms,
+        'deviceId': device_id,
+        'bootId': gps.get('boot_id') or modem.get('boot_id'),
+        'sequence': gps.get('seq'),
+        'dedupeKey': f'location:{device_id}:{bucket}',
+        'success': True,
+        'operation': '定时位置记录',
+        'message': '位置来源：GPS' if source == 'gps' else '位置来源：基站定位',
+        'location': location,
+        'snapshotStatus': 'none',
+    })
+
+
+async def periodic_location_event_recorder(stop_event):
+    try:
+        interval = int(os.getenv('EVENT_LOCATION_INTERVAL_SECONDS', '300'))
+    except ValueError:
+        interval = 300
+    interval = max(60, interval)
+    while True:
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+            return
+        except asyncio.TimeoutError:
+            try:
+                await record_current_location_event(interval)
+            except Exception as error:
+                print(f'[EVENTS] periodic location record failed: {error}', flush=True)
+
+
+async def api_events(request):
+    raw_limit = request.query.get('limit', '200')
+    try:
+        limit = max(1, min(int(raw_limit), 200))
+    except (TypeError, ValueError):
+        return web.json_response({'code': 400, 'message': 'invalid_limit'}, status=400)
+    return web.json_response({'code': 200, 'data': event_journal.snapshot(limit)})
+
+
+async def api_event_upsert(request):
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({'code': 400, 'message': 'invalid_json'}, status=400)
+    try:
+        event = event_journal.upsert(body)
+    except ValueError as error:
+        return web.json_response({'code': 400, 'message': str(error)}, status=400)
+    return web.json_response({'code': 200, 'data': event})
+
+
+async def api_events_clear(request):
+    return web.json_response({'code': 200, 'data': event_journal.clear()})
 
 
 async def api_devices(request):

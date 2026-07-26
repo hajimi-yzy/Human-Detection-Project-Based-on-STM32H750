@@ -30,6 +30,15 @@
 #define 	BMI088_MOSI_L	HAL_GPIO_WritePin(GYRO_MOSI_GPIO_Port,GYRO_MOSI_Pin,GPIO_PIN_RESET);
 #define 	BMI088_MOSI_H	HAL_GPIO_WritePin(GYRO_MOSI_GPIO_Port,GYRO_MOSI_Pin,GPIO_PIN_SET);
 
+typedef struct
+{
+    uint32_t transfer_count;
+    uint32_t error_count;
+    uint32_t last_hal_error;
+    uint8_t last_hal_status;
+    uint8_t miso_level;
+} BMI088_ComStatus;
+
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,6 +50,8 @@ extern void BMI088_delay_ms(uint16_t ms);
 extern void BMI088_delay_us(uint16_t us);
 
 extern uint8_t BMI088_read_write_byte(uint8_t reg);
+extern void BMI088_GetComStatus(BMI088_ComStatus *status);
+extern void BMI088_ResetComStatus(void);
 
 #ifdef __cplusplus
 }

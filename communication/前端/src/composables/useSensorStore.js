@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import cfg from '@/config/config'
 import { getWsClient } from '@/api/websocket'
+import { ingestAlarmTelemetry } from '@/composables/useAlarmPopupStore'
 
 const data = ref(null)
 const connected = ref(false) // WebSocket transport state
@@ -49,7 +50,10 @@ function applyTelemetry(point) {
   lastMessageAt = Date.now()
   online.value = point.online === true
   data.value = online.value ? point : null
-  if (online.value) pushHistory(point)
+  if (online.value) {
+    pushHistory(point)
+    ingestAlarmTelemetry(point)
+  }
 }
 
 async function refreshTelemetryFromApi() {

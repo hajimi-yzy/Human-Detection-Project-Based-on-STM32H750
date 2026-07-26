@@ -1,11 +1,3 @@
-# Keil / STM32 generated output
-MDK-ARM/shiyan002/
-MDK-ARM/*.log
-MDK-ARM/JLink*
-MDK-ARM/build_output.log
-MDK-ARM/flash.jlink
-MDK-ARM/readvars.jlink
-MDK-ARM/check_boot.jlink
 *.o
 *.d
 *.crf
@@ -17,39 +9,33 @@ MDK-ARM/check_boot.jlink
 *.map
 *.lst
 *.pyc
+*.log
+*.bak_*
 __pycache__/
 .pytest_cache/
 
-# Keil / IDE generated state
+# Keil / IDE generated files
 **/*.uvguix.*
 **/Objects/
 **/Listings/
 **/app_test/
 **/Debug/
 **/Release/
+MDK-ARM/shiyan002/
+MDK-ARM/JLink*
+MDK-ARM/flash.jlink
+MDK-ARM/readvars.jlink
+MDK-ARM/check_boot.jlink
 
-# Frontend dependencies, builds and local configuration
+# Communication build and private configuration
 communication/前端/node_modules/
 communication/前端/dist/
-communication/前端/.env.local
-communication/前端/.env.*.local
-
-# Server runtime output and secrets
-communication/服务器端/__pycache__/
-communication/服务器端/.pytest_cache/
-communication/服务器端/*.pyc
-communication/服务器端/*.log
+communication/前端/.env
+communication/前端/.env.*
+communication/固件/build/
+communication/固件/managed_components/
+communication/固件/sdkconfig
+communication/固件/sdkconfig.old
+communication/服务器端/server.log
 communication/服务器端/.env
 communication/服务器端/.env.*
-
-# ESP-IDF generated output and deployment-specific configuration
-communication/固件/esp32s3_l610_ps2_v5/build/
-communication/固件/esp32s3_l610_ps2_v5/managed_components/
-communication/固件/esp32s3_l610_ps2_v5/sdkconfig
-communication/固件/esp32s3_l610_ps2_v5/sdkconfig.old
-communication/固件/esp32s3_l610_ps2_v5/dependencies.lock
-communication/固件/esp32s3_l610_ps2_v5/firmware_binaries/
-communication/固件/esp32s3_l610_ps2_v5/*.log
-
-# Local backup files
-*.bak_*

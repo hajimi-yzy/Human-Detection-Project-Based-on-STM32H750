@@ -1,39 +1,39 @@
 /*************************** Dongguan-University of Technology -ACE**************************
  * @file    pid.h
- * @author  Ö£½Üå«
+ * @author  éƒ‘æ°ç€š
  * @version V1.0.3
  * @date    2022/11/19
  * @brief
  ******************************************************************************
  * @verbatim
- *  ÒÑ¾­°Ñ³£ÓÃµÄpidÄ£Ê½¶¼¼Ó½øÈ¥ÁË£¬»¹ÓĞÂË²¨Æ÷Ò»Ğ©Ã»ÓĞÊµÏÖ
- *  Ê¹ÓÃ·½·¨£º
- *      ÏÈ´´½¨Ò»¸öpid½á¹¹Ìå¡£
- *      ³õÊ¼»¯£º
- *            ÏÈÊ¹ÓÃPidInit£¬×¢ÒâÄ£Ê½ÊÇÔÚÕâÀïÉèÖÃ£¬ÓÃ | Á´½Ó
- *            È»ºóÊ¹ÓÃPidInitMode½«Ã¿¸öÄ£Ê½Öğ¸ö¸³Öµ
- *      Ê¹ÓÃ£ºPidCalculate
+ *  å·²ç»æŠŠå¸¸ç”¨çš„pidæ¨¡å¼éƒ½åŠ è¿›å»äº†ï¼Œè¿˜æœ‰æ»¤æ³¢å™¨ä¸€äº›æ²¡æœ‰å®ç°
+ *  ä½¿ç”¨æ–¹æ³•ï¼š
+ *      å…ˆåˆ›å»ºä¸€ä¸ªpidç»“æ„ä½“ã€‚
+ *      åˆå§‹åŒ–ï¼š
+ *            å…ˆä½¿ç”¨PidInitï¼Œæ³¨æ„æ¨¡å¼æ˜¯åœ¨è¿™é‡Œè®¾ç½®ï¼Œç”¨ | é“¾æ¥
+ *            ç„¶åä½¿ç”¨PidInitModeå°†æ¯ä¸ªæ¨¡å¼é€ä¸ªèµ‹å€¼
+ *      ä½¿ç”¨ï¼šPidCalculate
  *            pid_clear
  *            User_Fun_Callback_Register
- *  demo£º
- *       pid_parameter_t motor6020pid_s;//¶¨ÒåÒ»¸öpid½á¹¹Ìå
- *       PidInit(&motor6020pid_s,20,0,0,Output_Limit | Integral_Limit);//Ê¹ÓÃÊä³öÏŞ·ùºÍ»ı·ÖÏŞ·ùÄ£Ê½
- *       PidInitMode(&motor6020pid_s,Integral_Limit,1000,0);//»ı·ÖÏŞ·ùÄ£Ê½ÉèÖÃ
- *	    PidInitMode(&motor6020pid_s,Output_Limit,30000,0);//Êä³öÏŞ·ùÄ£Ê½ÉèÖÃ
+ *  demoï¼š
+ *       pid_parameter_t motor6020pid_s;//å®šä¹‰ä¸€ä¸ªpidç»“æ„ä½“
+ *       PidInit(&motor6020pid_s,20,0,0,Output_Limit | Integral_Limit);//ä½¿ç”¨è¾“å‡ºé™å¹…å’Œç§¯åˆ†é™å¹…æ¨¡å¼
+ *       PidInitMode(&motor6020pid_s,Integral_Limit,1000,0);//ç§¯åˆ†é™å¹…æ¨¡å¼è®¾ç½®
+ *	    PidInitMode(&motor6020pid_s,Output_Limit,30000,0);//è¾“å‡ºé™å¹…æ¨¡å¼è®¾ç½®
  *          while(1)
  *          {
- *             ActualValue = sersor();                     //»ñÈ¡Êı¾İ
- *             setvalue  = setclaculate();                 //»ñÈ¡Êı¾İ
- *             PidCalculate(&motor6020pid_s,setvalue,ActualValue);   //¼ÆËã
+ *             ActualValue = sersor();                     //è·å–æ•°æ®
+ *             setvalue  = setclaculate();                 //è·å–æ•°æ®
+ *             PidCalculate(&motor6020pid_s,setvalue,ActualValue);   //è®¡ç®—
  *          }
  *
  * @attention
- *      ÇëÈ·±£User_Fun_Callback_Register×¢²áÁËº¯ÊıÔÙÊ¹ÓÃ½á¹¹ÌåÖĞµÄ×Ô¶¨Òåº¯Êı
- *      ËÀÇøÄ¬ÈÏÊÇÊ¹ÓÃµÄ£¬Èç¹û²»Ê¹ÓÃ£¬²»ÓÃÀí»á¾ÍĞĞ£¬Ê¹ÓÃÁË»áÔÚËÀÇøÄÚÇå³ıpid¡£
+ *      è¯·ç¡®ä¿User_Fun_Callback_Registeræ³¨å†Œäº†å‡½æ•°å†ä½¿ç”¨ç»“æ„ä½“ä¸­çš„è‡ªå®šä¹‰å‡½æ•°
+ *      æ­»åŒºé»˜è®¤æ˜¯ä½¿ç”¨çš„ï¼Œå¦‚æœä¸ä½¿ç”¨ï¼Œä¸ç”¨ç†ä¼šå°±è¡Œï¼Œä½¿ç”¨äº†ä¼šåœ¨æ­»åŒºå†…æ¸…é™¤pidã€‚
  * @version
- * v1.0.1 Ìí¼ÓÁË²½½øÊ½PID£¬ËùÓĞ¹¦ÄÜ´ıÑéÖ¤
- * V1.0.2 Ìí¼ÓÁËºÜ¶à×¢ÊÍ£¬Integral_Limit £¬Output_Limit £¬StepInÄ£Ê½ÒÑÑéÖ¤£¬Derivative_On_MeasurementËÆºõÓĞµãÎÊÌâ
- * V1.0.3 Ìí¼ÓÁË»ı·ÖºÍÊä³öÂË²¨£¬´ıÑéÖ¤
+ * v1.0.1 æ·»åŠ äº†æ­¥è¿›å¼PIDï¼Œæ‰€æœ‰åŠŸèƒ½å¾…éªŒè¯
+ * V1.0.2 æ·»åŠ äº†å¾ˆå¤šæ³¨é‡Šï¼ŒIntegral_Limit ï¼ŒOutput_Limit ï¼ŒStepInæ¨¡å¼å·²éªŒè¯ï¼ŒDerivative_On_Measurementä¼¼ä¹æœ‰ç‚¹é—®é¢˜
+ * V1.0.3 æ·»åŠ äº†ç§¯åˆ†å’Œè¾“å‡ºæ»¤æ³¢ï¼Œå¾…éªŒè¯
  ************************** Dongguan-University of Technology -ACE***************************/
 #ifndef __PID_H
 #define __PID_H
@@ -41,28 +41,28 @@
 
 typedef enum
 {
-	NONE = 0X00,					  // 0000 0000 ÎŞ
-	Deadzone = 0x01,				  // 0000 0001 ËÀÇø
-	Integral_Limit = 0x02,			  // 0000 0010 »ı·ÖÏŞ·ù
-	Output_Limit = 0x04,			  // 0000 0100 Êä³öÏŞ·ù
-	Derivative_On_Measurement = 0x08, // 0000 1000 Î¢·ÖÏÈĞĞ TODO:
-	Separated_Integral = 0x10,		  // 0001 0000 »ı·Ö·ÖÀë
-	ChangingIntegrationRate = 0x20,	  // 0010 0000 ±ä»ı·Ö
-	OutputFilter = 0x40,			  // 0100 0000 Êä³öÂË²¨
-	DerivativeFilter = 0x80,		  // 1000 0000 Î¢·ÖÂË²¨
-	StepIn = 0x0100,				  // 0000 0001 0000 0000 ²½½øÊ½
+	NONE = 0X00,					  // 0000 0000 æ— 
+	Deadzone = 0x01,				  // 0000 0001 æ­»åŒº
+	Integral_Limit = 0x02,			  // 0000 0010 ç§¯åˆ†é™å¹…
+	Output_Limit = 0x04,			  // 0000 0100 è¾“å‡ºé™å¹…
+	Derivative_On_Measurement = 0x08, // 0000 1000 å¾®åˆ†å…ˆè¡Œ TODO:
+	Separated_Integral = 0x10,		  // 0001 0000 ç§¯åˆ†åˆ†ç¦»
+	ChangingIntegrationRate = 0x20,	  // 0010 0000 å˜ç§¯åˆ†
+	OutputFilter = 0x40,			  // 0100 0000 è¾“å‡ºæ»¤æ³¢
+	DerivativeFilter = 0x80,		  // 1000 0000 å¾®åˆ†æ»¤æ³¢
+	StepIn = 0x0100,				  // 0000 0001 0000 0000 æ­¥è¿›å¼
 } PID_mode_e;
 
-//Ò»½×µÍÍ¨ÂË²¨²ÎÊı
+//ä¸€é˜¶ä½é€šæ»¤æ³¢å‚æ•°
 typedef __packed struct
 {
-	fp32 input;		 //ÊäÈëÊı¾İ
-	fp32 last_input; //ÉÏ´ÎÊı¾İ
-	fp32 out;		 //ÂË²¨Êä³öµÄÊı¾İ
-	fp32 num;		 //ÂË²¨²ÎÊı
+	fp32 input;		 //è¾“å…¥æ•°æ®
+	fp32 last_input; //ä¸Šæ¬¡æ•°æ®
+	fp32 out;		 //æ»¤æ³¢è¾“å‡ºçš„æ•°æ®
+	fp32 num;		 //æ»¤æ³¢å‚æ•°
 } first_order_filter_t;
 
-typedef __packed struct Pid_parameter_t // pid½á¹¹Ìå±äÁ¿
+typedef __packed struct Pid_parameter_t // pidç»“æ„ä½“å˜é‡
 {
 	fp32 Kp;
 	fp32 Ki;
@@ -79,37 +79,37 @@ typedef __packed struct Pid_parameter_t // pid½á¹¹Ìå±äÁ¿
 	fp32 Dout;
 	fp32 out;
 
-	fp32 Derror; //Î¢·ÖÏî
+	fp32 Derror; //å¾®åˆ†é¡¹
 	fp32 LastDerror;
 	fp32 LastLastDerror;
-	fp32 error; //Îó²îÏî
+	fp32 error; //è¯¯å·®é¡¹
 	fp32 LastError;
 
-	fp32 max_out; //×î´óÊä³ö
+	fp32 max_out; //æœ€å¤§è¾“å‡º
 
-	uint32_t mode; // pidÄ£Ê½
+	uint32_t mode; // pidæ¨¡å¼
 
-	/* »ı·ÖÏŞ·ù */
-	fp32 max_Ierror; //×î´ó»ı·ÖÊä³ö
-	/* Îó²îËÀÇø */
+	/* ç§¯åˆ†é™å¹… */
+	fp32 max_Ierror; //æœ€å¤§ç§¯åˆ†è¾“å‡º
+	/* è¯¯å·®æ­»åŒº */
 	fp32 deadband;
-	/* »ı·Ö·ÖÀë */
-	fp32 threshold_max; //»ı·Ö·ÖÀë×î´óÖµ
-	fp32 threshold_min; //»ı·Ö·ÖÀë×îĞ¡Öµ
-	/* ¿¹»ı·Ö±¥ºÍ */
-	// fp32 maximum; //×î´óÖµ
-	// fp32 minimum; //×îĞ¡Öµ
-	/* ±ä»ı·Ö */
-	fp32 errorabsmax; //Æ«²î¾ø¶ÔÖµ×î´óÖµ
-	fp32 errorabsmin; //Æ«²î¾ø¶ÔÖµ×îĞ¡Öµ
-	/* Î¢·ÖÏÈĞĞ */
-	fp32 gama; //Î¢·ÖÏÈĞĞÂË²¨ÏµÊı
-	/* Î¢·ÖÂË²¨ */
-	first_order_filter_t d_filter; //Î¢·ÖÂË²¨½á¹¹Ìå
-	/* Êä³öÂË²¨ */
-	first_order_filter_t out_filter; //Êä³öÂË²¨½á¹¹Ìå
+	/* ç§¯åˆ†åˆ†ç¦» */
+	fp32 threshold_max; //ç§¯åˆ†åˆ†ç¦»æœ€å¤§å€¼
+	fp32 threshold_min; //ç§¯åˆ†åˆ†ç¦»æœ€å°å€¼
+	/* æŠ—ç§¯åˆ†é¥±å’Œ */
+	// fp32 maximum; //æœ€å¤§å€¼
+	// fp32 minimum; //æœ€å°å€¼
+	/* å˜ç§¯åˆ† */
+	fp32 errorabsmax; //åå·®ç»å¯¹å€¼æœ€å¤§å€¼
+	fp32 errorabsmin; //åå·®ç»å¯¹å€¼æœ€å°å€¼
+	/* å¾®åˆ†å…ˆè¡Œ */
+	fp32 gama; //å¾®åˆ†å…ˆè¡Œæ»¤æ³¢ç³»æ•°
+	/* å¾®åˆ†æ»¤æ³¢ */
+	first_order_filter_t d_filter; //å¾®åˆ†æ»¤æ³¢ç»“æ„ä½“
+	/* è¾“å‡ºæ»¤æ³¢ */
+	first_order_filter_t out_filter; //è¾“å‡ºæ»¤æ³¢ç»“æ„ä½“
 
-	/* ²½½øÊı */
+	/* æ­¥è¿›æ•° */
 	fp32 stepIn;
 
 	void (*User_Fun)(struct Pid_parameter_t *);

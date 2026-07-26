@@ -7,6 +7,7 @@
     :dragging="dragState.dragging"
     :draggable="draggable"
     :resizable="resizable"
+    :embedded="embedded"
     @close="$emit('close')"
     @minimize="$emit('minimize')"
     @dragStart="handleDragStart"
@@ -34,7 +35,7 @@
       <div class="flex-1 min-h-0">
         <v-chart v-if="deviceOnline && chartOption" :option="chartOption" :autoresize="true" style="width:100%;height:100%" />
         <div v-else class="h-full flex items-center justify-center text-sm" style="color: var(--text-tertiary)">
-          {{ deviceOnline ? '等待有效数据' : '设备离线 · NA' }}
+          {{ deviceOnline ? '等待有效数据' : '机器人未连接 · NA' }}
         </div>
       </div>
     </div>
@@ -63,6 +64,7 @@ const props = defineProps({
   initialH: { type: Number, default: 420 },
   draggable: { type: Boolean, default: true },
   resizable: { type: Boolean, default: true },
+  embedded: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['close', 'minimize', 'drag-end', 'resize-end'])

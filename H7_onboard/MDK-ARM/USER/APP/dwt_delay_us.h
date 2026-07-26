@@ -16,7 +16,7 @@ extern "C" {
 uint32_t DWT_Delay_Init(void);
 
 /**
- * @brief  This function provides a delay (in microseconds), 自定义的微秒级延时函数，可以兼容实时操作系统
+ * @brief  This function provides a delay (in microseconds), 鑷畾涔夌殑寰绾у欢鏃跺嚱鏁帮紝鍙互鍏煎瀹炴椂鎿嶄綔绯荤粺
  * @param  microseconds: delay in microseconds
  */
 __STATIC_INLINE void DWT_Delay_us(volatile uint32_t microseconds)   

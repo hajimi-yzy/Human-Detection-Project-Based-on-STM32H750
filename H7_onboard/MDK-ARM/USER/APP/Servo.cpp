@@ -6,9 +6,9 @@ volatile uint8_t cmd_send_buffer[12] = {0x55, 0x55};
 void Servo::set_angle(float angle)
 {
 	if(isnan(angle))
-		return; //ÈôÊäÈëµÄ¸¡µãÊýÎªNaNÔò²»ÉèÖÃ¶æ»ú½Ç¶È£¬±ÜÃâÕ¨¼¦
+		return; //è‹¥è¾“å…¥çš„æµ®ç‚¹æ•°ä¸ºNaNåˆ™ä¸è®¾ç½®èˆµæœºè§’åº¦ï¼Œé¿å…ç‚¸é¸¡
 	else
-		this->angle_set = angle / PI * 750 + 500; // ½«»¡¶È×ª»»Îª¶æ»úÖµ
+		this->angle_set = angle / PI * 750 + 500; // å°†å¼§åº¦è½¬æ¢ä¸ºèˆµæœºå€¼
 }
 
 void Servo::set_time(uint16_t move_time)
@@ -16,7 +16,7 @@ void Servo::set_time(uint16_t move_time)
 	this->move_time = move_time;
 }
 
-// ¼ÆËãÐ£ÑéºÍ
+// è®¡ç®—æ ¡éªŒå’Œ
 uint8_t check_sum(uint8_t *send_data)
 {
 	static uint16_t checksum;
@@ -27,11 +27,11 @@ uint8_t check_sum(uint8_t *send_data)
 		checksum += send_data[5 + i];
 	}
 	uint8_t i;
-	i = uint8_t(~checksum); // È¡·´
+	i = uint8_t(~checksum); // å–å
 	return i;
 }
 
-// ¼ÆËãÐ£ÑéºÍ
+// è®¡ç®—æ ¡éªŒå’Œ
 uint8_t check_sum(volatile uint8_t *send_data)
 {
 	static uint16_t checksum;
@@ -42,11 +42,11 @@ uint8_t check_sum(volatile uint8_t *send_data)
 		checksum += send_data[5 + i];
 	}
 	uint8_t i;
-	i = uint8_t(~checksum); // È¡·´
+	i = uint8_t(~checksum); // å–å
 	return i;
 }
 
-// ·¢ËÍ¶æ»úÒÆ¶¯Ö¸Áî
+// å‘é€èˆµæœºç§»åŠ¨æŒ‡ä»¤
 void Servo::move(uint8_t *send_buffer)
 {
 	send_buffer[0] = 0x55;
@@ -61,7 +61,7 @@ void Servo::move(uint8_t *send_buffer)
 	send_buffer[9] = check_sum(send_buffer);
 }
 
-// Éè¶¨¶æ»ú½Ç¶È£¬µ«ÊÇÐèÒªµÈ´ý¿ªÊ¼Ö¸Áî²Å¿ªÊ¼ÒÆ¶¯
+// è®¾å®šèˆµæœºè§’åº¦ï¼Œä½†æ˜¯éœ€è¦ç­‰å¾…å¼€å§‹æŒ‡ä»¤æ‰å¼€å§‹ç§»åŠ¨
 void Servo::move_wait(uint8_t *send_buffer)
 {
 	send_buffer[0] = 0x55;
@@ -91,7 +91,7 @@ void Servo::set_real_angle(uint16_t angle)
 	this->angle = angle;
 }
 
-/*************¹ã²¥Ö¸Áî***********/
+/*************å¹¿æ’­æŒ‡ä»¤***********/
 void Servo_Broad_Cast::move_start(uint8_t *send_buffer)
 {
 	send_buffer[0] = 0x55;
@@ -119,7 +119,7 @@ void Servo_Broad_Cast::unload(uint8_t *send_buffer)
 	send_buffer[2] = SERVO_BROADCAST_ID;
 	send_buffer[3] = SERVO_LOAD_OR_UNLOAD_WRITE;
 	send_buffer[4] = SERVO_LOAD_OR_UNLOAD_WRITE_LEN;
-	send_buffer[5] = 0; // 0±íÊ¾µôµç
+	send_buffer[5] = 0; // 0è¡¨ç¤ºæŽ‰ç”µ
 	send_buffer[6] = check_sum(send_buffer);
 }
 
@@ -130,7 +130,7 @@ void Servo_Broad_Cast::load(uint8_t *send_buffer)
 	send_buffer[2] = SERVO_BROADCAST_ID;
 	send_buffer[3] = SERVO_LOAD_OR_UNLOAD_WRITE;
 	send_buffer[4] = SERVO_LOAD_OR_UNLOAD_WRITE_LEN;
-	send_buffer[5] = 1; // 1±íÊ¾ÉÏµç
+	send_buffer[5] = 1; // 1è¡¨ç¤ºä¸Šç”µ
 	send_buffer[6] = check_sum(send_buffer);
 }
 

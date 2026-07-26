@@ -63,6 +63,22 @@ export function fetchLocationLatest(cellEnabled = false) {
   return request(`/location/latest?cell_enabled=${cellEnabled ? 1 : 0}`, { cache: 'no-store' })
 }
 
+// ==================== 事件记录 ====================
+export function fetchEvents(limit = 200) {
+  return request(`/events?limit=${limit}`, { cache: 'no-store' })
+}
+
+export function saveEvent(event) {
+  return request('/events', {
+    method: 'POST',
+    body: JSON.stringify(event),
+  })
+}
+
+export function deleteEvents() {
+  return request('/events', { method: 'DELETE' })
+}
+
 async function wifiManagerRequest(path, options = {}) {
   const { timeoutMs = 6000, ...fetchOptions } = options
   const controller = new AbortController()

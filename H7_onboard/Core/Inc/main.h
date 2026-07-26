@@ -75,10 +75,18 @@ void Error_Handler(void);
 #define CS_GYRO_GPIO_Port GPIOA
 #define CS_ACCEL_Pin GPIO_PIN_4
 #define CS_ACCEL_GPIO_Port GPIOA
+#define ENV_SENSOR_PWR_Pin GPIO_PIN_8
+#define ENV_SENSOR_PWR_GPIO_Port GPIOA
+#define AI_PERSON_DETECT_Pin GPIO_PIN_11
+#define AI_PERSON_DETECT_GPIO_Port GPIOA
+#define SC16_IRQ_Pin GPIO_PIN_15
+#define SC16_IRQ_GPIO_Port GPIOA
 #define LEG3_RXE_Pin GPIO_PIN_4
 #define LEG3_RXE_GPIO_Port GPIOC
 #define LEG4_TXE_Pin GPIO_PIN_5
 #define LEG4_TXE_GPIO_Port GPIOC
+#define GAS_DO_Pin GPIO_PIN_9
+#define GAS_DO_GPIO_Port GPIOC
 #define LEG4_RXE_Pin GPIO_PIN_0
 #define LEG4_RXE_GPIO_Port GPIOB
 #define LEG5_TXE_Pin GPIO_PIN_1
@@ -109,6 +117,8 @@ void Error_Handler(void);
 /* USER CODE BEGIN Private defines */
 typedef uint8_t u8;
 typedef uint16_t u16;
+#define SC16_CS_Pin GPIO_PIN_7
+#define SC16_CS_GPIO_Port GPIOB
 /* USER CODE END Private defines */
 
 #ifdef __cplusplus

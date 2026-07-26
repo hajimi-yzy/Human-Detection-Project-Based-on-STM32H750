@@ -6,6 +6,7 @@
 #include "arm_math.h"
 #include "pid.h"
 #include "BMI088driver.h"
+#include "BMI088Middleware.h"
 #include "bsp_dwt.h"
 
 INS_t INS;
@@ -23,28 +24,40 @@ float RefTemp = 40;
 static void IMU_Param_Correction(IMU_Param_t *param, float gyro[3], float accel[3]);
 
 
-// 陀螺仪初始化和数据处理任务
+//陀螺仪初始化及数据处理任务
 extern "C"
 {
     void MPU_Task(void const *argument)
     {
+        uint8_t init_error;
+
         MX_SPI1_Init();
+        BMI088_ResetComStatus();
         osDelay(100);
         INS.if_init_success=false;
-        if(BMI088_init(0)!=BMI088_NO_SENSOR)
-            INS.if_init_success=true;
-        INS_Init();
+        do
+        {
+            init_error = BMI088_init(0);
+            if (init_error == BMI088_NO_ERROR)
+            {
+                INS.if_init_success = true;
+                INS_Init();
+                break;
+            }
+            osDelay(1000);
+        } while (1);
+
         while (1)
         {
             INS_Task();
-            osDelay(1);  // 1ms延时
+            osDelay(1); //1ms采样一次
         }
     }
 }
 
 /**
- * @brief      初始化陀螺仪结构体
- * @param[in]  无
+ * @brief      返回陀螺仪结构体
+ * @param[in]  none
  * @retval     imu_data_t *
  */
 const INS_t *get_imu_control_point(void)
@@ -108,7 +121,7 @@ void INS_Init(void)
 }
 
 /**
- * @brief        更新四元数
+ * @brief        Update quaternion
  */
 void QuaternionUpdate(float *q, float gx, float gy, float gz, float dt)
 {
@@ -127,7 +140,7 @@ void QuaternionUpdate(float *q, float gx, float gy, float gz, float dt)
 }
 
 /**
- * @brief        四元数转欧拉角
+ * @brief        Convert quaternion to eular angle
  */
 void QuaternionToEularAngle(float *q, float *Yaw, float *Pitch, float *Roll)
 {
@@ -137,7 +150,7 @@ void QuaternionToEularAngle(float *q, float *Yaw, float *Pitch, float *Roll)
 }
 
 /**
- * @brief        欧拉角转四元数
+ * @brief        Convert eular angle to quaternion
  */
 void EularAngleToQuaternion(float Yaw, float Pitch, float Roll, float *q)
 {
@@ -158,10 +171,10 @@ void EularAngleToQuaternion(float Yaw, float Pitch, float Roll, float *q)
 }
 
 /**
- * @brief          载体坐标转换为地理坐标
- * @param[1]       载体坐标系中的向量
- * @param[2]       地理坐标系中的向量
- * @param[3]       四元数
+ * @brief          Transform 3dvector from BodyFrame to EarthFrame
+ * @param[1]       vector in BodyFrame
+ * @param[2]       vector in EarthFrame
+ * @param[3]       quaternion
  */
 void BodyFrameToEarthFrame(const float *vecBF, float *vecEF, float *q)
 {
@@ -179,10 +192,10 @@ void BodyFrameToEarthFrame(const float *vecBF, float *vecEF, float *q)
 }
 
 /**
- * @brief          地理坐标转换为载体坐标
- * @param[1]       地理坐标系中的向量
- * @param[2]       载体坐标系中的向量
- * @param[3]       四元数
+ * @brief          Transform 3dvector from EarthFrame to BodyFrame
+ * @param[1]       vector in EarthFrame
+ * @param[2]       vector in BodyFrame
+ * @param[3]       quaternion
  */
 void EarthFrameToBodyFrame(const float *vecEF, float *vecBF, float *q)
 {

@@ -10,7 +10,7 @@
       <TargetName>hexapod</TargetName>
       <ToolsetNumber>0x4</ToolsetNumber>
       <ToolsetName>ARM-ADS</ToolsetName>
-      <pCCUsed>5050106::V5.05 update 1 (build 106)::..\..\ARM\ARMCC</pCCUsed>
+      <pCCUsed>5060960::V5.06 update 7 (build 960)::.\ARMCC</pCCUsed>
       <uAC6>0</uAC6>
       <TargetOption>
         <TargetCommonOption>
@@ -400,14 +400,14 @@
               <FilePath>../Core/Src/main.c</FilePath>
             </File>
             <File>
-              <FileName>quadspi.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>../Core/Src/quadspi.c</FilePath>
-            </File>
-            <File>
               <FileName>gpio.c</FileName>
               <FileType>1</FileType>
               <FilePath>../Core/Src/gpio.c</FilePath>
+            </File>
+            <File>
+              <FileName>i2c.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Core/Src/i2c.c</FilePath>
             </File>
             <File>
               <FileName>freertos.c</FileName>
@@ -1693,19 +1693,19 @@
               <FilePath>.\USER\TASK\ps2_task.cpp</FilePath>
             </File>
             <File>
-              <FileName>Cloud_task.cpp</FileName>
-              <FileType>8</FileType>
-              <FilePath>.\USER\TASK\Cloud_task.cpp</FilePath>
+              <FileName>peripheral_task.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\USER\TASK\peripheral_task.c</FilePath>
             </File>
             <File>
-              <FileName>Sensor_task.cpp</FileName>
-              <FileType>8</FileType>
-              <FilePath>.\USER\TASK\Sensor_task.cpp</FilePath>
+              <FileName>sensor_task.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\USER\TASK\sensor_task.c</FilePath>
             </File>
             <File>
-              <FileName>Radar_task.cpp</FileName>
+              <FileName>debug_task.cpp</FileName>
               <FileType>8</FileType>
-              <FilePath>.\USER\TASK\Radar_task.cpp</FilePath>
+              <FilePath>.\USER\TASK\debug_task.cpp</FilePath>
             </File>
           </Files>
         </Group>
@@ -1753,49 +1753,54 @@
               <FilePath>.\USER\APP\debug_uart.c</FilePath>
             </File>
             <File>
-              <FileName>bsp_i2c.c</FileName>
+              <FileName>i2c_bus.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\USER\APP\bsp_i2c.c</FilePath>
+              <FilePath>.\USER\APP\i2c_bus.c</FilePath>
             </File>
             <File>
-              <FileName>ATH20.c</FileName>
+              <FileName>env_sensors.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\USER\APP\ATH20.c</FilePath>
+              <FilePath>.\USER\APP\env_sensors.c</FilePath>
             </File>
             <File>
-              <FileName>BMP280.c</FileName>
+              <FileName>sc16is752.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\USER\APP\BMP280.c</FilePath>
+              <FilePath>.\USER\APP\sc16is752.c</FilePath>
             </File>
             <File>
-              <FileName>SC16IS752.c</FileName>
+              <FileName>gps_nmea.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\USER\APP\SC16IS752.c</FilePath>
+              <FilePath>.\USER\APP\gps_nmea.c</FilePath>
             </File>
             <File>
-              <FileName>d6_radar.c</FileName>
+              <FileName>d6_radar_port.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\USER\APP\d6_radar.c</FilePath>
+              <FilePath>.\USER\APP\d6_radar_port.c</FilePath>
             </File>
             <File>
-              <FileName>sensor_data.c</FileName>
+              <FileName>obstacle_avoidance.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\USER\APP\sensor_data.c</FilePath>
+              <FilePath>.\USER\APP\obstacle_avoidance.c</FilePath>
             </File>
             <File>
-              <FileName>gps.c</FileName>
+              <FileName>autonomous_drive.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\USER\APP\gps.c</FilePath>
+              <FilePath>.\USER\APP\autonomous_drive.c</FilePath>
             </File>
             <File>
-              <FileName>gas_sensor.c</FileName>
+              <FileName>gas_alarm.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\USER\APP\gas_sensor.c</FilePath>
+              <FilePath>.\USER\APP\gas_alarm.c</FilePath>
             </File>
             <File>
-              <FileName>pir_sensor.c</FileName>
+              <FileName>person_detect.c</FileName>
               <FileType>1</FileType>
-              <FilePath>.\USER\APP\pir_sensor.c</FilePath>
+              <FilePath>.\USER\APP\person_detect.c</FilePath>
+            </File>
+            <File>
+              <FileName>cloud_link.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\USER\APP\cloud_link.c</FilePath>
             </File>
           </Files>
         </Group>

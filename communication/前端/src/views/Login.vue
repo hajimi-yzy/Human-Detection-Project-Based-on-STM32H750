@@ -44,7 +44,7 @@ function handleLogin() {
 
   loading.value = true
   setTimeout(() => {
-    if (password.value === 'CHANGE_ME_ADMIN_PASSWORD') {
+    if (password.value === 'admin123') {
       emit('login', { port: port.value.trim() })
     } else {
       errorMsg.value = '密码错误'
@@ -56,12 +56,13 @@ function handleLogin() {
 
 <style scoped>
 .login-page {
-  width: 100vw; height: 100vh;
+  width: 100vw; height: 100vh; height: 100dvh;
   display: flex; align-items: center; justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   background: url('/934f22e3cb753cfb859ee0cd0b190ebe.jpg') center / cover no-repeat;
 }
 .login-card {
-  width: 380px;
+  width: min(380px, 100%);
   padding: 36px 32px;
   border-radius: 16px;
   background: rgba(255,255,255,0.18);
@@ -96,4 +97,9 @@ function handleLogin() {
 }
 .login-btn:hover { opacity: 0.85; }
 .login-btn:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 600px) {
+  .login-card { padding: 28px 22px; }
+  .login-input { min-height: 46px; font-size: 16px; }
+  .login-btn { min-height: 46px; }
+}
 </style>

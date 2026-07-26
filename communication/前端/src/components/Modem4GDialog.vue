@@ -56,6 +56,20 @@
                 </tbody>
               </table>
             </div>
+            <div class="cell-card-list">
+              <label
+                v-for="cell in cells"
+                :key="`card:${cellKey(cell)}`"
+                class="cell-card"
+                :class="{ selected: selectedCellKey === cellKey(cell) }"
+              >
+                <input v-model="selectedCellKey" type="radio" name="lte-cell-card" :value="cellKey(cell)" />
+                <strong>{{ cell.serving ? '当前服务小区' : '邻区' }} · {{ formatCellBand(cell) }}</strong>
+                <span>EARFCN {{ cell.earfcn }} · PCI {{ cell.pci }}</span>
+                <span>小区 ID {{ cell.cell_id }} · RSRP {{ cell.rsrp >= 0 ? cell.rsrp : 'NA' }}</span>
+              </label>
+              <div v-if="cells.length === 0" class="cell-card-empty">暂无小区信息，请刷新</div>
+            </div>
             <div class="button-row">
               <button class="primary-button" type="button" :disabled="busy || !selectedCell" @click="applySelectedCell">
                 保存并切换到所选小区
@@ -69,7 +83,7 @@
             <div class="section-heading">
               <div>
                 <h3>LTE 频段</h3>
-                <p>至少选择一个频段；保存后立即重新注册网络。</p>
+                <p>至少选择一个频段；保存成功后必须断电重启设备。</p>
               </div>
             </div>
             <div class="band-grid">
@@ -83,7 +97,7 @@
             </button>
           </section>
 
-          <p class="disconnect-warning">切换频段或小区时，4G、云端视频和控制链路可能短暂中断；ESP 会在重新注册后回报最终结果。</p>
+          <p class="disconnect-warning">频段设置收到设备确认后即保存，不等待旧网络重新注册；断电重启后生效。切换小区时，4G、云端视频和控制链路可能短暂中断。</p>
         </div>
       </section>
     </div>
@@ -153,8 +167,8 @@ const registrationText = computed(() => {
   return labels[modem4g.value.registration] ?? 'NA'
 })
 const statusText = computed(() => {
-  if (!connected.value) return '服务器未连接'
-  if (deviceOnline.value === false) return '设备离线'
+  if (!connected.value) return '机器人未连接'
+  if (deviceOnline.value === false) return '机器人未连接'
   if (modem4g.value.supported === false) return '当前固件不支持 4G 管理'
   if (modemRequest.value.pending) return '正在等待 L610 应用并确认设置'
   if (modemRequest.value.status === 'error' || modemRequest.value.status === 'timeout' || modemRequest.value.status === 'rejected') {
@@ -296,6 +310,7 @@ watch(modemRequest, (request) => {
 .cell-table { width: 100%; border-collapse: collapse; font-size: 10px; }
 .cell-table th, .cell-table td { padding: 7px 6px; text-align: left; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
 .cell-table th { color: var(--text-tertiary); font-weight: 600; }
+.cell-card-list { display: none; }
 .empty-cell { height: 54px; text-align: center !important; color: var(--text-tertiary); }
 .button-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .primary-button, .secondary-button { min-height: 30px; padding: 0 12px; border-radius: 7px; font-size: 10px; cursor: pointer; }
@@ -306,5 +321,23 @@ watch(modemRequest, (request) => {
 .band-grid label { display: flex; align-items: center; gap: 5px; }
 .band-restart-warning { margin: 0 0 10px; padding: 8px 10px; border: 1px solid rgba(245, 158, 11, .45); border-radius: 7px; color: #f59e0b; background: rgba(245, 158, 11, .1); font-size: 10px; font-weight: 700; line-height: 1.5; }
 .disconnect-warning { margin: 12px 2px 0; font-size: 10px; line-height: 1.5; color: #f59e0b; }
-@media (max-width: 760px) { .info-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .band-grid { grid-template-columns: repeat(3, 1fr); } .modem-overlay { padding: 8px; } }
+@media (max-width: 767px) {
+  .modem-overlay { align-items: stretch; padding: 0; }
+  .modem-dialog { width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .modem-header { min-height: calc(64px + env(safe-area-inset-top)); padding: calc(14px + env(safe-area-inset-top)) 14px 10px; }
+  .modem-body { padding: 12px 14px calc(18px + env(safe-area-inset-bottom)); }
+  .close-button { width: 44px; height: 44px; flex: 0 0 44px; }
+  .info-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .band-grid { grid-template-columns: repeat(3, 1fr); }
+  .cell-table-wrap { display: none; }
+  .cell-card-list { display: grid; gap: 8px; }
+  .cell-card { min-height: 84px; display: grid; grid-template-columns: 28px 1fr; grid-template-rows: repeat(3, auto); align-content: center; padding: 9px 10px; border: 1px solid var(--border-color); border-radius: 9px; background: rgba(127,127,127,.04); }
+  .cell-card.selected { border-color: #007aff; background: rgba(0,122,255,.08); }
+  .cell-card input { grid-row: 1 / 4; align-self: center; width: 20px; height: 20px; }
+  .cell-card strong { font-size: 11px; }
+  .cell-card span { margin-top: 3px; font-size: 10px; color: var(--text-tertiary); }
+  .cell-card-empty { min-height: 80px; display: flex; align-items: center; justify-content: center; color: var(--text-tertiary); font-size: 11px; }
+  .primary-button, .secondary-button, .tiny-button { min-height: 44px; }
+  .band-grid label { min-height: 44px; }
+}
 </style>

@@ -4,7 +4,7 @@
 #include "debug_uart.h"
 
 
-//只是个流水灯任务
+//鍙槸涓祦姘寸伅浠诲姟
 extern "C"{
 void LED_Task(void const * argument)
 {

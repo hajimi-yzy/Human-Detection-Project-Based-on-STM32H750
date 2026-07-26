@@ -1,170 +1,194 @@
 # 基于 STM32H750 的 AI 视觉六足救援机器人
 
-面向建筑坍塌、地下管廊、矿井和危险巡检场景的六足机器人原型。仓库包含 STM32H750 AI 视觉工程、六足主控工程，以及通信 V7.3 的 ESP32-S3 固件、aiohttp 服务端和 Vue 3 前端。
+面向建筑坍塌、地下管廊、矿井和危险区域巡检场景的六足救援机器人。系统由六足运动主控、端侧 AI 视觉板、ESP32-S3 通信与视频模块、L610 Cat.1 蜂窝网络模块及云端平台组成，可完成复杂地形运动、360° 激光避障、环境感知、卫星定位、人员检测、视频回传和远程控制。
 
 ![六足救援机器人样机](docs/images/robot-prototype.jpg)
 
-> 完整设计、硬件、软件和样机成果见 [《基于 STM32H750 的 AI 视觉六足救援机器人技术文档》](docs/基于STM32H750的AI视觉六足救援机器人技术文档.pdf)。通信 V7.3 的详细说明见 [communication/README.md](communication/README.md) 和 [CHANGELOG_V7_3.md](CHANGELOG_V7_3.md)。
+完整硬件、算法、软件和测试说明见 [《基于 STM32H750 的 AI 视觉六足救援机器人技术文档》](docs/基于STM32H750的AI视觉六足救援机器人技术文档.pdf)。
 
-## 当前系统架构
+## 系统特点
+
+- **双 H750 分工**：运动主控负责实时运动、传感器和安全仲裁，AI 板独立完成图像采集与人员检测。
+- **六足运动系统**：18 路总线舵机、三自由度腿部逆运动学、三角步态、越野高抬腿模式和三档速度限制。
+- **姿态感知**：BMI088 通过 SPI 接入，结合陀螺仪、加速度计、四元数 EKF 和姿态闭环数据处理。
+- **快速避障**：D6 360° 激光雷达构建角度距离数组，采用扇区统计、阈值分级、方向约束和自主脱困策略。
+- **多源环境感知**：AHT20、BMP280、MQ-2、GPS/北斗和 AI 人员检测状态统一进入 FreeRTOS 数据链路。
+- **端侧人员检测**：OV5640 图像输入，NanoV4 96×96 INT8 模型由 X-CUBE-AI 部署在 STM32H750。
+- **复杂照明适应**：双 IR-cut 镜头与 3×3 红外矩阵补光灯适配正常照度、低照度和低能见度环境。
+- **公网通信**：ESP32-S3 处理视频、现场配置和主控数据，L610 提供 Cat.1 网络接入。
+- **多端协同**：云端网页、手机浏览器和现场配置端提供视频、地图、遥控、传感器状态与事件记录。
+- **多重安全保护**：实体 PS2 优先接管、控制序号去重、500 ms 运动看门狗、通信失联停车和传感器故障隔离。
+
+## 系统架构
 
 ```mermaid
 flowchart LR
-    VisionCamera["视觉摄像头"] --> Vision["STM32H750 + X-CUBE-AI"]
-    Vision -->|人员检测状态| Main["STM32H750 主控 + FreeRTOS"]
-    Sensors["BMI088 / 环境 / 气体 / GPS"] --> Main
-    Main --> Servo["18 舵机六足执行机构"]
-    Main <-->|"UART 115200 / ESUT 二进制帧"| ESP["ESP32-S3 + OV5640"]
-    ESP <-->|"USB RNDIS"| L610["L610 Cat.1 4G"]
-    ESP -->|"ESJP JPEG / UDP"| Server["aiohttp 云端服务"]
-    ESP -->|"ESUT 遥测与心跳 / UDP"| Server
-    Server <-->|"HTTP / WebSocket / MJPEG"| Web["Vue 3 控制面板"]
-    ESP -->|"SoftAP + 本地 MJPEG"| Local["现场手机/终端"]
+    Camera["OV5640 + 双 IR-cut + 红外补光"] --> Vision["STM32H750 AI 视觉板"]
+    Vision -->|"人员检测状态"| Main["STM32H750 六足主控"]
+    IMU["BMI088"] --> Main
+    Sensors["温湿度 / 气压 / 气体 / GPS"] --> Main
+    Radar["D6 360° 激光雷达"] --> Main
+    PS2["PS2 手柄"] --> Main
+    Main --> Servo["6 足 18 舵机"]
+    Main <--> ESP["ESP32-S3 通信与视频模块"]
+    ESP <--> L610["L610 Cat.1"]
+    L610 <--> Server["云端服务"]
+    Server <--> Clients["网页 / 手机 / 现场配置端"]
 ```
 
-通信 V7.3 使用固定在机身上的 OV5640 视角，不提供独立云台控制。ESP32-S3 通过 L610 RNDIS 维持云端视频、遥测和控制链路，同时支持 AP 本地 MJPEG、4G 管理、按需 Wi-Fi 连接和动态视频参数设置。
+## 功能与性能
 
-## 项目亮点
+| 项目 | 当前实现 |
+| --- | --- |
+| 主控 | STM32H750VBT6 + FreeRTOS |
+| 腿部执行 | 6 足、18 路总线舵机、每腿 3 自由度 |
+| 运动模式 | 常规三角步态、高抬腿越野模式、自动前进与自主脱困 |
+| 速度设置 | 正常、慢速、低速三档最大速度限制 |
+| 姿态器件 | BMI088，SPI 接口 |
+| 激光雷达 | D6 360° 扫描，230400 8N1 |
+| 环境传感 | 温度、湿度、气压、海拔估算、可燃气体报警 |
+| 定位 | GPS/北斗 NMEA，RMC/GGA 解析 |
+| AI 输入 | `int8(1×96×96×3)` |
+| AI 输出 | `int8(1×24×24×5)`，person 单类别 |
+| AI 模型 | NanoV4 INT8，约 48.38 KiB 权重、87.43 KiB 激活 RAM |
+| AI 速度 | 板端实测约 8 FPS |
+| 远程控制 | 前进、后退、左转、右转；移动轴与转向轴可组合 |
+| 视频与网络 | ESP32-S3 摄像头链路 + L610 Cat.1 |
 
-- **端侧 AI 人员检测**：STM32H750 通过 X-CUBE-AI 运行 NanoV4 96×96 INT8 模型，板端推理约 8 FPS。
-- **六足运动控制**：18 舵机、逆运动学、多步态规划和 BMI088 姿态感知。
-- **环境与定位感知**：统一上报温湿度、海拔、气压、可燃气体、人员检测和 GPS 数据。
-- **ESP32-S3 视频链路**：OV5640 输出 JPEG，使用 ESJP v1/v2 分片经 UDP 上传；服务端校验并直接发布 MJPEG/WebSocket，无需转码。
-- **独立在线心跳**：ESP 每 2 秒上报心跳；即使 STM32 暂无新数据，ESP 仍可在线，缺失字段在服务端和前端显示为 `NA`。
-- **本地与云端串流**：AP 本地 MJPEG 与 L610 云端视频可同时工作。
-- **PS2 一一映射控制**：14 个 PS2 键只传 `down/up`；长按期间前端约每 200 ms 重发 `down`，STM32 以 500 ms 看门狗安全释放。
-- **事件记录**：前端记录疑似幸存者和可燃气体告警，可保存当时视频截图、时间与经纬度。
-- **4G 与 Wi-Fi 管理**：按需查询和设置 L610 频段、小区及网络延迟；关闭 AP 串流后可启用 Wi-Fi 扫描与云端链路切换。
-- **视频流设置**：支持 5/8/15/20/30 FPS 与 VGA、HD、FHD 分辨率。
-- **组合定位**：GPS 可用时以 GPS 为主，无 GPS 时可回退到服务端基站定位结果。
+## 控制与安全逻辑
 
-## 当前完成状态
+### 六足运动
 
-| 模块 | 状态 | 说明 |
+运动输入先进入统一控制层，再由步态生成器计算各腿足端轨迹，逆运动学将足端坐标转换为三关节目标角，最后按既有舵机顺序和周期发送。越野模式提高摆动腿抬升高度，速度档位只限制输入最大幅值，不改变逆解、舵机映射和步态时序。
+
+实体 PS2 遥控保持最高优先级。云端四方向控制映射为原运动摇杆和转向摇杆输入，不直接操作舵机：
+
+| 云端命令 | 等效输入 | 动作 |
 | --- | --- | --- |
-| STM32H750 AI 视觉 | 已完成板端部署 | NanoV4 INT8、LCD 检测框、人员状态输出 |
-| 六足主控与传感器 | 已完成工程集成 | 步态、舵机、IMU、环境、气体和 GPS |
-| ESP32-S3 通信 V7.3 | 已完成构建 | OV5640、L610 RNDIS、ESJP、心跳、4G/Wi-Fi、动态视频、AP MJPEG、PS2 UART |
-| 云端服务 | 已完成单元测试 | 视频重组、设备在线、遥测、控制、网络管理、基站定位和 CORS |
-| Vue 3 前端 | 已完成生产构建 | 视频、实时数据、地图、事件、4G/Wi-Fi、视频流设置、AP 串流和 PS2 控制 |
-| STM32 `type=0x02` 实机联调 | 待完成 | 协议已确定；需在真实主控上接入解析和 500 ms 看门狗 |
-| 激光雷达闭环避障 | 待实机联调 | 仅保留接口和代码框架，不作为已验证能力 |
+| `PAD_UP` | 运动摇杆向前 | 前进 |
+| `PAD_DOWN` | 运动摇杆向后 | 后退 |
+| `PAD_LEFT` | 转向摇杆向左 | 左转 |
+| `PAD_RIGHT` | 转向摇杆向右 | 右转 |
 
-## 仓库结构
+ESP32-S3 和 H750 分别校验递增控制序号。500 ms 内未收到有效运动刷新时，主控撤销云端运动输入；实体摇杆动作可立即接管。
+
+### 360° 激光避障
+
+雷达解析器维护一圈角度距离数据，避障层将数据划分为前方、左右前、左右侧和后方扇区，对无效点、突变点和过期帧进行过滤。根据最近有效距离执行分级处理：
+
+1. 安全距离内保持目标速度。
+2. 接近障碍时按距离比例限速。
+3. 危险方向被阻挡时禁止继续向障碍方向运动。
+4. 自动模式遇到近障碍后停车、比较两侧空间并执行转向脱困。
+5. 雷达离线、数据过期或解析异常时退出自主推进，保留实体遥控。
+
+### 人员与报警事件
+
+AI 视觉板输出人员检测状态，主控将检测结果与 GPS、环境和气体数据一并上报。幸存者事件每 10 秒最多写入一次事件记录，弹窗每 30 秒最多显示一次；冷却期内的新检测仍可按记录限流规则入库。发现时优先记录同一上报帧中的 GPS 坐标，卫星定位无效时使用通信模块获取的基站定位结果并标注精度范围。
+
+MQ-2 使用数字输出，主控侧按低电平报警解释，不使用 ADC。报警数据在协议中统一表示为 `gas=1`。
+
+## 硬件接口
+
+| 功能 | 主控接口 | 说明 |
+| --- | --- | --- |
+| BMI088 | SPI1 | 加速度计与陀螺仪片选独立 |
+| AHT20 + BMP280 | I2C1 PB8/PB9 | PA8 为环境传感器模块 GPIO 供电 |
+| GPS/北斗 | SC16IS752 CH-A | 38400 8N1 |
+| ESP32-S3 | SC16IS752 CH-B | 115200 8N1，全双工 |
+| D6 激光雷达 | UART7 PB4/PB3 | 230400 8N1 |
+| AI 人员检测 | PA11 | AI 板 PB0 输出，高电平有效 |
+| MQ-2 数字报警 | PC9 | 低电平有效，不接 AO |
+| 调试串口 | UART8 PE1/PE0 | 115200 8N1，经板载 CH340N/Type-C |
+| 六足舵机 | USART1/2/3/6、UART4/5 | 6 组半双工总线 |
+
+外部模块必须与主控共地。I2C 总线使用 3.3 V 上拉，雷达和通信模块按各自额定电压独立供电。
+
+## 软件结构
 
 ```text
 .
 ├─ Core/、Drivers/、Middlewares/       STM32H750 AI 视觉固件
-├─ X-CUBE-AI/、models/                 生成网络代码与 NanoV4 模型
+├─ X-CUBE-AI/、models/                 NanoV4 模型与生成网络代码
 ├─ MDK-ARM/shiyan002.uvprojx           AI 视觉 Keil 工程
 ├─ shiyan002.ioc                       AI 视觉 CubeMX 配置
-├─ H7_onboard/                         六足机器人主控固件
+├─ H7_onboard/                         六足运动主控固件
 │  ├─ MDK-ARM/Hexapod.uvprojx          主控 Keil 工程
-│  └─ MDK-ARM/USER/                    步态、舵机、IMU、传感器和任务代码
+│  ├─ MDK-ARM/USER/APP/                步态、避障、通信与传感器驱动
+│  ├─ MDK-ARM/USER/TASK/               FreeRTOS 任务
+│  └─ docs/                            步态、IMU、Leg5 与避障说明
 ├─ communication/
-│  ├─ 固件/esp32s3_l610_ps2_v5/       当前 ESP32-S3 通信固件
-│  ├─ 固件/bw21_l610_ecm.c             旧 BW21 方案，仅供 legacy 参考
-│  ├─ 服务器端/                         aiohttp、UDP、WebSocket、MJPEG
-│  └─ 前端/                             Vue 3 远程控制面板
-├─ tests/、tools/                      AI 后处理测试与辅助工具
-└─ docs/                               技术文档与样机图片
+│  ├─ 固件/                            ESP32-S3 ESP-IDF 工程
+│  ├─ 服务器端/                        aiohttp、UDP/TCP、WebSocket、MJPEG
+│  └─ 前端/                            Vue 3 控制平台源码
+├─ tests/、tools/                      AI 后处理测试和辅助工具
+└─ docs/                               技术文档与项目图片
 ```
 
-## STM32H750 AI 视觉工程
+## 编译与运行
 
-### 模型与处理流程
+### AI 视觉板
 
-1. 摄像头通过 DCMI + DMA 采集图像。
-2. LCD 显示实时画面、FPS、AI 状态和检测框。
-3. 图像经中心裁剪、缩放并转换为 96×96 RGB888 INT8 输入。
-4. X-CUBE-AI 执行 NanoV4 推理。
-5. 后处理执行质量分数计算、LTRB 解码、局部极大值筛选和 NMS。
-6. 检测结果通过 LCD 和人员状态 GPIO 输出。
+1. 使用 Keil MDK-ARM 打开 `MDK-ARM/shiyan002.uvprojx`。
+2. 选择 `shiyan002` 目标并执行 Rebuild。
+3. 通过 ST-Link/J-Link 下载，复位后检查摄像头、LCD 和 AI 状态。
 
-模型与生成报告位于：
+### 六足运动主控
 
-- `models/nanov4_96_full_int8.tflite`
-- `models/nanov4_96.onnx`
-- `X-CUBE-AI/App/network_generate_report.txt`
-- `Core/User/Src/nanov4_postprocess.c`
+1. 使用 Keil MDK-ARM 打开 `H7_onboard/MDK-ARM/Hexapod.uvprojx`。
+2. 选择 `hexapod` 目标并执行 Rebuild。
+3. 通过 ST-Link 下载，使用 UART8 查看启动、IMU、环境、GPS 和雷达状态。
 
-使用 Keil MDK-ARM 打开 `MDK-ARM/shiyan002.uvprojx`，选择 `shiyan002` 目标后 Rebuild 并通过 J-Link 或 ST-Link 下载。具体引脚、时钟、DMA 和中断配置以 `shiyan002.ioc` 为准。
+### ESP32-S3 固件
 
-## 六足主控工程
-
-主控工程基于 STM32H750VBTx 与 FreeRTOS，核心代码位于 `H7_onboard/MDK-ARM/USER/`：
-
-- `TASK/`：步态、姿态、传感器、PS2、LED 和雷达任务。
-- `APP/`：腿部逆解、舵机、步态、SC16IS752、AHT20、BMP280、气体、GPS、PIR 和 LD6 驱动。
-- `IMU/`：BMI088、卡尔曼滤波、四元数 EKF、PID 和 EEPROM 校准数据。
-
-使用 Keil 打开 `H7_onboard/MDK-ARM/Hexapod.uvprojx`。下载前应按真实硬件核对 `H7_onboard/hexapod.ioc`、串口、电平、舵机方向和传感器接线。
-
-## 通信 V7.3
-
-### STM32 与 ESP32-S3 UART
-
-正式接口为 `115200 8N1`、3.3 V TTL、必须共地：
-
-- STM32 TX → ESP32-S3 GPIO2 / UART1 RX：`type=0x01` 统一传感器与 GPS 快照。
-- STM32 RX ← ESP32-S3 GPIO1 / UART1 TX：`type=0x02` PS2 `button/state`。
-- `type=0x03` 保留但不使用；STM32 不需要发送执行 ACK。
-
-外层帧为 `A5 5A + version + type + JSON 长度 + seq + UTF-8 JSON + CRC16 + 0D 0A`。完整字段、CRC 示例和 STM32 C 参考实现见 [STM32 与 ESP32-S3 UART 对接协议](communication/固件/esp32s3_l610_ps2_v5/docs/STM32_ESP32_UART_INTEGRATION.md)。
-
-### 网络端口
-
-| 端口 | 方向 | 用途 |
-| --- | --- | --- |
-| `8765/tcp` | 浏览器 ↔ 服务端 | HTTP、WebSocket、MJPEG |
-| `9091/udp` | ESP → 服务端 | ESJP v1/v2 JPEG 分片；兼容旧 BW21 UDP |
-| `9092/tcp` | 旧设备 → 服务端 | legacy BW21 H.264 兼容入口，可关闭 |
-| `9093/udp` | ESP ↔ 服务端 | ESUT 遥测/心跳与 ESCTL 控制 |
-
-### 构建与烧录
-
-ESP-IDF 5.5.1 构建方法见 [固件 README](communication/固件/esp32s3_l610_ps2_v5/README.md)。默认配置使用 TEST-NET 地址和 `CHANGE_ME_*` 占位符，部署前设置实际视频服务器、遥测服务器和 AP 凭据。
-
-典型 ESP32-S3 烧录偏移：
-
-```text
-0x0000  bootloader.bin
-0x9000  partition-table.bin
-0x20000 usb_rndis_4g_module.bin
-```
-
-始终优先以本次构建生成的 `flasher_args.json` 为准；应用程序偏移必须是 `0x20000`。
-
-## 服务端与前端
-
-服务端保留现有 aiohttp、WebSocket、MJPEG、ESJP/ESUT 和 legacy 兼容逻辑。示例登录配置使用占位值，定位服务凭据通过环境变量提供；这些配置不是生产鉴权方案。
-
-前端配置默认使用 `192.0.2.10` TEST-NET 示例，地图初始坐标为 `0,0`。部署前设置实际 HTTP、WebSocket 和 MJPEG 地址；机器人 SoftAP 的本地地址为 `192.168.4.1`。
-
-完整构建、部署和验证命令见 [communication/README.md](communication/README.md)。
-
-## 安全边界
-
-- 仓库不应包含现场 IP、实际域名、热点口令、管理员密码、有效 token 或含私密配置的预编译固件。
-- 500 ms 失联停止由 STM32 本地看门狗实现，不能依赖公网服务端作为最后安全边界。
-- 舵机动力、主控逻辑和通信视觉模块应分区供电并共地，避免大电流干扰。
-
-## 验证
+项目使用 ESP-IDF 5.5.x：
 
 ```bash
-# 服务端
-cd communication/服务器端
-python3.8 -m unittest discover -v
-python3.8 -m compileall -q .
+cd communication/固件
+idf.py set-target esp32s3
+idf.py menuconfig
+idf.py build
+idf.py flash monitor
+```
 
-# 前端
+`sdkconfig.defaults` 中的 `192.0.2.10` 是公开文档示例地址，烧录前应在 `menuconfig` 中设置实际视频与遥测服务器。Wi-Fi、AP 密码和网络参数不得提交到 Git。
+
+### 云端后端
+
+```bash
+cd communication/服务器端
+python -m pip install -r requirements.txt
+export ROBOT_ADMIN_USER=admin
+export ROBOT_ADMIN_PASSWORD='set-a-strong-password'
+python server.py
+```
+
+Windows PowerShell 使用 `$env:ROBOT_ADMIN_USER` 和 `$env:ROBOT_ADMIN_PASSWORD`。后端默认提供 HTTP、WebSocket、MJPEG、视频接收、传感器接收和事件记录服务。
+
+### 云端前端
+
+```bash
 cd communication/前端
-npm ci
+npm install
+npm run dev
 npm run build
 ```
 
-固件使用 `communication/固件/esp32s3_l610_ps2_v5/build_camera_sensor_wifi_manager_v7.ps1` 在 ESP-IDF 5.5.1 环境构建。
+部署前将 `src/config/config.js` 中的 `example.com` 替换为实际服务域名。生产环境建议通过 HTTPS/WSS 反向代理访问。
 
-## 许可说明
+## 验证
 
-仓库包含 STM32 HAL/CMSIS、FreeRTOS、X-CUBE-AI 生成代码及相关运行库。第三方组件分别受其原始许可约束；使用 X-CUBE-AI 内容前请阅读 `LICENSE_X-CUBE-AI.txt`。
+最近一次集成构建记录：
+
+- H750 六足主控 Keil 全量构建：`0 Error(s), 0 Warning(s)`。
+- ESP32-S3 ESP-IDF 5.5.1 构建通过，目标芯片为 `esp32s3`。
+- 云端后端：85 项测试及 34 项子测试通过。
+- 云端前端：报警/定位状态机测试和生产构建通过。
+- 技术文档：32 页，包含系统硬件、算法、通信、平台和实测记录。
+
+## 配置与安全
+
+- 仓库不包含实际服务器地址、访问令牌、管理员密码、`.env`、前端构建产物或 ESP-IDF/Keil 中间文件。
+- 公网部署应启用 HTTPS/WSS、强口令、反向代理、访问控制和日志轮转。
+- 真实服务器地址、令牌和密码仅通过本地环境变量、私有配置或设备烧录配置管理。
+- 第三方 HAL、CMSIS、FreeRTOS、X-CUBE-AI 和模型工具链分别受其原始许可约束。

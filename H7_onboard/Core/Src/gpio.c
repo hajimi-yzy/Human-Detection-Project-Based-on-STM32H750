@@ -43,8 +43,6 @@
      PC10   ------> SPI3_SCK
      PC11   ------> SPI3_MISO
      PB5   ------> SPI3_MOSI
-     PB8   ------> I2C1_SCL
-     PB9   ------> I2C1_SDA
 */
 void MX_GPIO_Init(void)
 {
@@ -64,10 +62,13 @@ void MX_GPIO_Init(void)
                           |LEG3_RXE_Pin|LEG4_TXE_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, LEG3_TXE_Pin|CS_GYRO_Pin|CS_ACCEL_Pin|LED_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, LEG3_TXE_Pin|LED_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, CS_GYRO_Pin|CS_ACCEL_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(ENV_SENSOR_PWR_GPIO_Port, ENV_SENSOR_PWR_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOB, LEG4_RXE_Pin|LEG5_TXE_Pin|CS_FLASH_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(SC16_CS_GPIO_Port, SC16_CS_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOE, LEG5_RXE_Pin|LEG6_TXE_Pin|LEG6_RXE_Pin|PS2_CLK_Pin
@@ -82,8 +83,9 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : PAPin PAPin PAPin PAPin */
-  GPIO_InitStruct.Pin = LEG3_TXE_Pin|CS_GYRO_Pin|CS_ACCEL_Pin|LED_Pin;
+  /*Configure GPIO pins : PAPin PAPin PAPin PAPin PAPin */
+  GPIO_InitStruct.Pin = LEG3_TXE_Pin|CS_GYRO_Pin|CS_ACCEL_Pin|LED_Pin
+                          |ENV_SENSOR_PWR_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
@@ -95,12 +97,37 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
+  /* SC16IS752 IRQ is active-low/open-drain. */
+  GPIO_InitStruct.Pin = SC16_IRQ_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(SC16_IRQ_GPIO_Port, &GPIO_InitStruct);
+
+  /* AI board PB0 drives PA11 high while a person is detected. */
+  GPIO_InitStruct.Pin = AI_PERSON_DETECT_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  HAL_GPIO_Init(AI_PERSON_DETECT_GPIO_Port, &GPIO_InitStruct);
+
+  /* MQ-2 threshold output is actively driven by the module. */
+  GPIO_InitStruct.Pin = GAS_DO_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(GAS_DO_GPIO_Port, &GPIO_InitStruct);
+
   /*Configure GPIO pins : PBPin PBPin PBPin */
   GPIO_InitStruct.Pin = LEG4_RXE_Pin|LEG5_TXE_Pin|CS_FLASH_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /* Keep SC16 deselected from the first GPIO initialization onward. */
+  GPIO_InitStruct.Pin = SC16_CS_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_Init(SC16_CS_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pins : PEPin PEPin PEPin PEPin
                            PEPin */
@@ -155,21 +182,8 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Alternate = GPIO_AF7_SPI3;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : PB8 PB9 */
-  GPIO_InitStruct.Pin = GPIO_PIN_8|GPIO_PIN_9;
-  GPIO_InitStruct.Mode = GPIO_MODE_AF_OD;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.Alternate = GPIO_AF4_I2C1;
-  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
-
-  /*Configure UART7 pins: PE7->RX, PE8->TX */
-  GPIO_InitStruct.Pin = GPIO_PIN_7|GPIO_PIN_8;
-  GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.Alternate = GPIO_AF7_UART7;
-  HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
+  HAL_NVIC_SetPriority(EXTI15_10_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(EXTI15_10_IRQn);
 
 }
 

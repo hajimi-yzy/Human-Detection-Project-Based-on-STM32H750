@@ -7,36 +7,36 @@
 class Servo
 {
 private:
-	uint16_t angle;		 // ¶æ»ú½Ç¶È0-1000£¬¶ÔÓ¦-120¶Èµ½120¶È
-	uint16_t angle_set;  //ÉèÖÃµÄ¶æ»ú½Ç¶È
-	uint16_t last_angle; //ÉÏÒ»´ÎµÄ½Ç¶È£¬ÓÃÓÚ±ÜÃâ³öÏÖNaN
-	uint16_t move_time;  // ¶æ»úÒÆ¶¯µ½Éè¶¨½Ç¶ÈµÄÊ±¼ä£¬µ¥Î»ms£¬·¶Î§0-30000ms
-	uint8_t id;			 // ¶æ»úid
+	uint16_t angle;		 // èˆµæœºè§’åº¦0-1000ï¼Œå¯¹åº”-120åº¦åˆ°120åº¦
+	uint16_t angle_set;  //è®¾ç½®çš„èˆµæœºè§’åº¦
+	uint16_t last_angle; //ä¸Šä¸€æ¬¡çš„è§’åº¦ï¼Œç”¨äºé¿å…å‡ºç°NaN
+	uint16_t move_time;  // èˆµæœºç§»åŠ¨åˆ°è®¾å®šè§’åº¦çš„æ—¶é—´ï¼Œå•ä½msï¼ŒèŒƒå›´0-30000ms
+	uint8_t id;			 // èˆµæœºid
 public:
 	Servo(){};
 	Servo(uint8_t id){this->id=id;};
 	void set_angle(float angle);
 	void set_time(uint16_t move_time);
-	void move(uint8_t* send_buffer);	   // Ö±½ÓÒÆ¶¯
-	void move_wait(uint8_t* send_buffer); // Éè¶¨¶æ»ú½Ç¶È£¬µ«ÊÇĞèÒªµÈ´ı¿ªÊ¼Ö¸Áî²Å¿ªÊ¼ÒÆ¶¯
-	void read_angle(uint8_t* send_buffer);          //¶ÁÈ¡¶æ»ú½Ç¶È
-	void set_real_angle(uint16_t angle); //ÉèÖÃÊµ¼Ê½Ç¶È
+	void move(uint8_t* send_buffer);	   // ç›´æ¥ç§»åŠ¨
+	void move_wait(uint8_t* send_buffer); // è®¾å®šèˆµæœºè§’åº¦ï¼Œä½†æ˜¯éœ€è¦ç­‰å¾…å¼€å§‹æŒ‡ä»¤æ‰å¼€å§‹ç§»åŠ¨
+	void read_angle(uint8_t* send_buffer);          //è¯»å–èˆµæœºè§’åº¦
+	void set_real_angle(uint16_t angle); //è®¾ç½®å®é™…è§’åº¦
 	uint16_t read_real_angle();
 };
 
 class Servo_Broad_Cast
 {
 public:
-	void move_start(uint8_t* send_buffer); // ¶æ»ú¿ªÊ¼ÒÆ¶¯
-	void move_stop(uint8_t* send_buffer);	// ¶æ»úÍ£Ö¹ÒÆ¶¯
-	void unload(uint8_t* send_buffer);		// ¶æ»úµôµç
-	void load(uint8_t* send_buffer);		// ¶æ»úÉÏµç
+	void move_start(uint8_t* send_buffer); // èˆµæœºå¼€å§‹ç§»åŠ¨
+	void move_stop(uint8_t* send_buffer);	// èˆµæœºåœæ­¢ç§»åŠ¨
+	void unload(uint8_t* send_buffer);		// èˆµæœºæ‰ç”µ
+	void load(uint8_t* send_buffer);		// èˆµæœºä¸Šç”µ
 };
 
-uint8_t check_sum(uint8_t *send_data); //Ğ£ÑéºÍ
+uint8_t check_sum(uint8_t *send_data); //æ ¡éªŒå’Œ
 uint8_t check_sum(volatile uint8_t *send_data);
 
-// ·¢ËÍÖ¸ÁîÃû
+// å‘é€æŒ‡ä»¤å
 #define SERVO_MOVE_TIME_WRITE 1
 #define SERVO_MOVE_TIME_READ 2
 #define SERVO_MOVE_TIME_WAIT_WRITE 7
@@ -66,7 +66,7 @@ uint8_t check_sum(volatile uint8_t *send_data);
 #define SERVO_LED_ERROR_WRITE 35
 #define SERVO_LED_ERROR_READ 36
 
-// Ö¸Áî³¤¶È
+// æŒ‡ä»¤é•¿åº¦
 #define SERVO_MOVE_TIME_WRITE_LEN 7
 #define SERVO_MOVE_TIME_READ_LEN 3
 #define SERVO_MOVE_TIME_WAIT_WRITE_LEN 7
@@ -97,7 +97,7 @@ uint8_t check_sum(volatile uint8_t *send_data);
 #define SERVO_LED_ERROR_READ_LEN 3
 
 
-//½ÓÊÕÖ¸Áî³¤¶È
+//æ¥æ”¶æŒ‡ä»¤é•¿åº¦
 #define RECV_SERVO_MOVE_TIME_READ_LEN 7
 #define RECV_SERVO_MOVE_TIME_WAIT_READ_LEN 7
 #define RECV_SERVO_ID_READ_LEN 4
@@ -113,6 +113,6 @@ uint8_t check_sum(volatile uint8_t *send_data);
 #define RECV_SERVO_LED_CTRL_READ_LEN 4
 #define RECV_SERVO_LED_ERROR_READ_LEN 4
 
-#define SERVO_BROADCAST_ID 0xFE // ¹ã²¥id
+#define SERVO_BROADCAST_ID 0xFE // å¹¿æ’­id
 
 #endif

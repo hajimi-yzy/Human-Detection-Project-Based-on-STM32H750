@@ -4,43 +4,43 @@
 
 //extern void  FLASH_PageErase(uint32_t PageAddress);
 
-uint16_t STMFLASH_BUF[STM_SECTOR_SIZE/2];//×î¶àÊÇ2K×Ö½Ú
+uint16_t STMFLASH_BUF[STM_SECTOR_SIZE/2];//æœ€å¤šæ˜¯2Kå­—èŠ‚
 
 
-//¹¦ÄÜ£º¶ÁÈ¡Ö¸¶¨µØÖ·µÄchar
-//²ÎÊı£ºaddr±íÊ¾Òª¶ÁµÄµØÖ·
-//·µ»ØÖµ£ºdataÎªÖ¸¶¨µØÖ·ÄÚµÄÊı¾İ
+//åŠŸèƒ½ï¼šè¯»å–æŒ‡å®šåœ°å€çš„char
+//å‚æ•°ï¼šaddrè¡¨ç¤ºè¦è¯»çš„åœ°å€
+//è¿”å›å€¼ï¼šdataä¸ºæŒ‡å®šåœ°å€å†…çš„æ•°æ®
 uint8_t Read_Char(uint32_t addr)
 {
 	uint8_t data;
-	data=*(uint8_t*)addr;//ÏÈ°ÑµØÖ·Ç¿ÖÆ×°»»ÎªÖ¸Õë£¬È»ºóÔÙÓÃ*È¡³ö¸ÃÖ¸ÕëËùÖ¸ÏòµÄÊı¾İ
+	data=*(uint8_t*)addr;//å…ˆæŠŠåœ°å€å¼ºåˆ¶è£…æ¢ä¸ºæŒ‡é’ˆï¼Œç„¶åå†ç”¨*å–å‡ºè¯¥æŒ‡é’ˆæ‰€æŒ‡å‘çš„æ•°æ®
 	return data;
 }
 
-//¹¦ÄÜ£º¶ÁÈ¡Ö¸¶¨µØÖ·µÄ°ë¸ö×Ö
-//²ÎÊı£ºaddr±íÊ¾Òª¶ÁµÄµØÖ·
-//·µ»ØÖµ£ºdataÎªÖ¸¶¨µØÖ·ÄÚµÄÊı¾İ
+//åŠŸèƒ½ï¼šè¯»å–æŒ‡å®šåœ°å€çš„åŠä¸ªå­—
+//å‚æ•°ï¼šaddrè¡¨ç¤ºè¦è¯»çš„åœ°å€
+//è¿”å›å€¼ï¼šdataä¸ºæŒ‡å®šåœ°å€å†…çš„æ•°æ®
 uint16_t Read_HalfWord(uint32_t addr)
 {
 	uint16_t data;
-	data=*(uint16_t*)addr;//ÏÈ°ÑµØÖ·Ç¿ÖÆ×°»»ÎªÖ¸Õë£¬È»ºóÔÙÓÃ*È¡³ö¸ÃÖ¸ÕëËùÖ¸ÏòµÄÊı¾İ
+	data=*(uint16_t*)addr;//å…ˆæŠŠåœ°å€å¼ºåˆ¶è£…æ¢ä¸ºæŒ‡é’ˆï¼Œç„¶åå†ç”¨*å–å‡ºè¯¥æŒ‡é’ˆæ‰€æŒ‡å‘çš„æ•°æ®
 	return data;
 }
 
-//¹¦ÄÜ£º¶ÁÈ¡Ö¸¶¨µØÖ·µÄÒ»¸ö×Ö
-//²ÎÊı£ºaddr±íÊ¾Òª¶ÁµÄµØÖ·
-//·µ»ØÖµ£ºdataÎªÖ¸¶¨µØÖ·ÄÚµÄÊı¾İ
+//åŠŸèƒ½ï¼šè¯»å–æŒ‡å®šåœ°å€çš„ä¸€ä¸ªå­—
+//å‚æ•°ï¼šaddrè¡¨ç¤ºè¦è¯»çš„åœ°å€
+//è¿”å›å€¼ï¼šdataä¸ºæŒ‡å®šåœ°å€å†…çš„æ•°æ®
 uint32_t Read_Word(uint32_t addr)
 {
 	uint32_t data;
-	data=*(uint32_t*)addr;//ÏÈ°ÑµØÖ·Ç¿ÖÆ×°»»ÎªÖ¸Õë£¬È»ºóÔÙÓÃ*È¡³ö¸ÃÖ¸ÕëËùÖ¸ÏòµÄÊı¾İ
+	data=*(uint32_t*)addr;//å…ˆæŠŠåœ°å€å¼ºåˆ¶è£…æ¢ä¸ºæŒ‡é’ˆï¼Œç„¶åå†ç”¨*å–å‡ºè¯¥æŒ‡é’ˆæ‰€æŒ‡å‘çš„æ•°æ®
 	return data;
 }
 
-//´ÓÖ¸¶¨µØÖ·¿ªÊ¼¶Á³öÖ¸¶¨³¤¶ÈµÄÊı¾İ
-//ReadAddr:ÆğÊ¼µØÖ·
-//pBuffer:Êı¾İÖ¸Õë
-//NumToWrite:°ë×Ö(16Î»)Êı
+//ä»æŒ‡å®šåœ°å€å¼€å§‹è¯»å‡ºæŒ‡å®šé•¿åº¦çš„æ•°æ®
+//ReadAddr:èµ·å§‹åœ°å€
+//pBuffer:æ•°æ®æŒ‡é’ˆ
+//NumToWrite:åŠå­—(16ä½)æ•°
 void STMFLASH_ReadData(uint32_t Readaddr,uint16_t *pBuffer,uint16_t NumToRead)
 {
 	uint16_t i;
@@ -51,10 +51,10 @@ void STMFLASH_ReadData(uint32_t Readaddr,uint16_t *pBuffer,uint16_t NumToRead)
 	}
 }
 
-//²»¼ì²éµÄĞ´Èë
-//WriteAddr:ÆğÊ¼µØÖ·
-//pBuffer:Êı¾İÖ¸Õë
-//NumToWrite:°ë×Ö(16Î»)Êı   
+//ä¸æ£€æŸ¥çš„å†™å…¥
+//WriteAddr:èµ·å§‹åœ°å€
+//pBuffer:æ•°æ®æŒ‡é’ˆ
+//NumToWrite:åŠå­—(16ä½)æ•°   
 uint16_t write_num;
 void STMFLASH_Write_NoCheck(uint32_t WriteAddr,uint16_t *pBuffer,uint16_t NumToWrite)   
 {
@@ -64,61 +64,61 @@ void STMFLASH_Write_NoCheck(uint32_t WriteAddr,uint16_t *pBuffer,uint16_t NumToW
 		;
 		
 		//HAL_FLASH_Program(FLASH_TYPEE,WriteAddr,pBuffer[write_num]);
-		WriteAddr+=2;//µØÖ·Ôö¼Ó2.
+		WriteAddr+=2;//åœ°å€å¢åŠ 2.
 	}
 }
 
-//´ÓÖ¸¶¨µØÖ·¿ªÊ¼Ğ´ÈëÖ¸¶¨³¤¶ÈµÄÊı¾İ
-//WriteAddr:ÆğÊ¼µØÖ·(´ËµØÖ·±ØĞëÎª2µÄ±¶Êı!!)
-//pBuffer:Êı¾İÖ¸Õë
-//NumToWrite:°ë×Ö(16Î»)Êı(¾ÍÊÇÒªĞ´ÈëµÄ16Î»Êı¾İµÄ¸öÊı.)
+//ä»æŒ‡å®šåœ°å€å¼€å§‹å†™å…¥æŒ‡å®šé•¿åº¦çš„æ•°æ®
+//WriteAddr:èµ·å§‹åœ°å€(æ­¤åœ°å€å¿…é¡»ä¸º2çš„å€æ•°!!)
+//pBuffer:æ•°æ®æŒ‡é’ˆ
+//NumToWrite:åŠå­—(16ä½)æ•°(å°±æ˜¯è¦å†™å…¥çš„16ä½æ•°æ®çš„ä¸ªæ•°.)
 void STMFLASH_Write(uint32_t WriteAddr,uint16_t *pBuffer,uint16_t NumToWrite)	
 {
-	uint32_t sec_addr;//ÉÈÇøµØÖ·
-	uint16_t sec_off;//ÉÈÇøÄÚÆ«ÒÆµØÖ·(16Î»×Ö¼ÆËã)
-	uint16_t sec_remain;//ÉÈÇøÄÚÊ£ÓàµØÖ·(16Î»×Ö¼ÆËã)
+	uint32_t sec_addr;//æ‰‡åŒºåœ°å€
+	uint16_t sec_off;//æ‰‡åŒºå†…åç§»åœ°å€(16ä½å­—è®¡ç®—)
+	uint16_t sec_remain;//æ‰‡åŒºå†…å‰©ä½™åœ°å€(16ä½å­—è®¡ç®—)
  	uint16_t i;    
-	uint32_t offaddr;   //È¥µô0X08000000ºóµÄµØÖ·
-	if(WriteAddr<STM32_FLASH_BASE||(WriteAddr>=(STM32_FLASH_BASE+1024*STM32_FLASH_SIZE)))return;//·Ç·¨µØÖ·
-	HAL_FLASH_Unlock();						//½âËø
-	offaddr=WriteAddr-STM32_FLASH_BASE;		//Êµ¼ÊÆ«ÒÆµØÖ·.
+	uint32_t offaddr;   //å»æ‰0X08000000åçš„åœ°å€
+	if(WriteAddr<STM32_FLASH_BASE||(WriteAddr>=(STM32_FLASH_BASE+1024*STM32_FLASH_SIZE)))return;//éæ³•åœ°å€
+	HAL_FLASH_Unlock();						//è§£é”
+	offaddr=WriteAddr-STM32_FLASH_BASE;		//å®é™…åç§»åœ°å€.
 	
-	sec_addr=offaddr/STM_SECTOR_SIZE;			//ÉÈÇøµØÖ·  0~256 for STM32F103ZET6
-	sec_off=(offaddr%STM_SECTOR_SIZE)/2;	//ÉÈÇøÄÚµÄÆ«ÒÆµØÖ·£¨2¸ö×Ö½ÚÎª»ù±¾µ¥Î»£©
-	sec_remain=((STM_SECTOR_SIZE/2)-sec_off); //ÒÔÁ½¸ö×Ö½ÚÎª»ù±¾µ¥Î»µÄ»°£¬ËùÒÔÒ»Ò³ÄÚÓĞ£¨STM_SECTOR_SIZE/2£©¸ö»ù±¾µ¥Î»¡£
-																				//Ò»Ò³ÄÚÊ£Óà¶àÉÙ¸ö»ù±¾µ¥Î»ÄØ£¿Ö±½Ó¼õÈ¥Ò»Ò³ÄÚµÄÆ«ÒÆµØÖ·¾Í¿ÉÒÔÁË
-	if(NumToWrite<=sec_remain)sec_remain=NumToWrite;//²»´óÓÚ¸ÃÉÈÇø·¶Î§
+	sec_addr=offaddr/STM_SECTOR_SIZE;			//æ‰‡åŒºåœ°å€  0~256 for STM32F103ZET6
+	sec_off=(offaddr%STM_SECTOR_SIZE)/2;	//æ‰‡åŒºå†…çš„åç§»åœ°å€ï¼ˆ2ä¸ªå­—èŠ‚ä¸ºåŸºæœ¬å•ä½ï¼‰
+	sec_remain=((STM_SECTOR_SIZE/2)-sec_off); //ä»¥ä¸¤ä¸ªå­—èŠ‚ä¸ºåŸºæœ¬å•ä½çš„è¯ï¼Œæ‰€ä»¥ä¸€é¡µå†…æœ‰ï¼ˆSTM_SECTOR_SIZE/2ï¼‰ä¸ªåŸºæœ¬å•ä½ã€‚
+																				//ä¸€é¡µå†…å‰©ä½™å¤šå°‘ä¸ªåŸºæœ¬å•ä½å‘¢ï¼Ÿç›´æ¥å‡å»ä¸€é¡µå†…çš„åç§»åœ°å€å°±å¯ä»¥äº†
+	if(NumToWrite<=sec_remain)sec_remain=NumToWrite;//ä¸å¤§äºè¯¥æ‰‡åŒºèŒƒå›´
 	while(1)
 	{
 		STMFLASH_ReadData(sec_addr*STM_SECTOR_SIZE+STM32_FLASH_BASE,STMFLASH_BUF,STM_SECTOR_SIZE/2);
 		for(i=0;i<sec_remain;i++)
 		{
-			if(STMFLASH_BUF[sec_off+i]!=0xffff)break;//µ±¼ì²éµ½ÓĞµØÖ·ÄÚµØÊı¾İ²»Îª0xffff,ÄÇÃ´¾ÍÌø³öforÑ­»·;
+			if(STMFLASH_BUF[sec_off+i]!=0xffff)break;//å½“æ£€æŸ¥åˆ°æœ‰åœ°å€å†…åœ°æ•°æ®ä¸ä¸º0xffff,é‚£ä¹ˆå°±è·³å‡ºforå¾ªç¯;
 		}
-		if(i<sec_remain)//ÅĞ¶ÏiµÄÖµÊÇ·ñĞ¡ÓÚ¸ÃÒ³µÄÊ£ÓàÁ¿£¬Èç¹ûĞ¡ÓÚ£¬ÔòËµÃ÷Òª²Á³ıÕûÒ³¡£
+		if(i<sec_remain)//åˆ¤æ–­içš„å€¼æ˜¯å¦å°äºè¯¥é¡µçš„å‰©ä½™é‡ï¼Œå¦‚æœå°äºï¼Œåˆ™è¯´æ˜è¦æ“¦é™¤æ•´é¡µã€‚
 		{
-			//FLASH_PageErase(sec_addr*STM_SECTOR_SIZE+STM32_FLASH_BASE);//²Á³ıÕâ¸öÉÈÇø
+			//FLASH_PageErase(sec_addr*STM_SECTOR_SIZE+STM32_FLASH_BASE);//æ“¦é™¤è¿™ä¸ªæ‰‡åŒº
 			for(i=0;i<sec_remain;i++)
 			{
 				STMFLASH_BUF[i+sec_off]=pBuffer[i];
 			}
 			CLEAR_BIT(FLASH->CR1,1<<1);
-			STMFLASH_Write_NoCheck(sec_addr*STM_SECTOR_SIZE+STM32_FLASH_BASE,STMFLASH_BUF,STM_SECTOR_SIZE/2);//Ğ´ÈëÕû¸öÉÈÇø£¨Ò³£©
+			STMFLASH_Write_NoCheck(sec_addr*STM_SECTOR_SIZE+STM32_FLASH_BASE,STMFLASH_BUF,STM_SECTOR_SIZE/2);//å†™å…¥æ•´ä¸ªæ‰‡åŒºï¼ˆé¡µï¼‰
 		}
-		else STMFLASH_Write_NoCheck(WriteAddr,pBuffer,sec_remain);//Ğ´ÒÑ¾­²Á³ıÁËµÄ,Ö±½ÓĞ´ÈëÉÈÇøÊ£ÓàÇø¼ä. 
-		if(NumToWrite==sec_remain)break;//Ğ´Èë½áÊøÁË£¬Ìø³öwhileÑ­»·
-		else//Ğ´ÈëÎ´½áÊø
+		else STMFLASH_Write_NoCheck(WriteAddr,pBuffer,sec_remain);//å†™å·²ç»æ“¦é™¤äº†çš„,ç›´æ¥å†™å…¥æ‰‡åŒºå‰©ä½™åŒºé—´. 
+		if(NumToWrite==sec_remain)break;//å†™å…¥ç»“æŸäº†ï¼Œè·³å‡ºwhileå¾ªç¯
+		else//å†™å…¥æœªç»“æŸ
 		{
-			sec_addr++;				//ÉÈÇøµØÖ·Ôö1
-			sec_off=0;				//Æ«ÒÆÎ»ÖÃÎª0 	 
-			pBuffer+=sec_remain;  	//Ö¸ÕëÆ«ÒÆ
-			WriteAddr+=sec_remain;	//Ğ´µØÖ·Æ«ÒÆ	   
-			NumToWrite-=sec_remain;	//×Ö½Ú(16Î»)Êıµİ¼õ
-			if(NumToWrite>(STM_SECTOR_SIZE/2))sec_remain=STM_SECTOR_SIZE/2;//ÏÂÒ»¸öÉÈÇø»¹ÊÇĞ´²»Íê
-			else sec_remain=NumToWrite;//ÏÂÒ»¸öÉÈÇø¿ÉÒÔĞ´ÍêÁË
+			sec_addr++;				//æ‰‡åŒºåœ°å€å¢1
+			sec_off=0;				//åç§»ä½ç½®ä¸º0 	 
+			pBuffer+=sec_remain;  	//æŒ‡é’ˆåç§»
+			WriteAddr+=sec_remain;	//å†™åœ°å€åç§»	   
+			NumToWrite-=sec_remain;	//å­—èŠ‚(16ä½)æ•°é€’å‡
+			if(NumToWrite>(STM_SECTOR_SIZE/2))sec_remain=STM_SECTOR_SIZE/2;//ä¸‹ä¸€ä¸ªæ‰‡åŒºè¿˜æ˜¯å†™ä¸å®Œ
+			else sec_remain=NumToWrite;//ä¸‹ä¸€ä¸ªæ‰‡åŒºå¯ä»¥å†™å®Œäº†
 		}
 	}
-	HAL_FLASH_Lock();//ÉÏËø
+	HAL_FLASH_Lock();//ä¸Šé”
 }
 
 

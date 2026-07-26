@@ -56,11 +56,11 @@ typedef struct
 
     float Gyro[3];
 
-    float TempWhenCali;//请勿改变数据类型
+    float TempWhenCali;//璇峰嬁鏀瑰彉鏁版嵁绫诲瀷
     float Temperature;
 
     float AccelScale;
-    float GyroOffset[3];//请勿改变gyrooffset和gnorm的顺序以及数据类型，保证数据地址连续
+    float GyroOffset[3];//璇峰嬁鏀瑰彉gyrooffset鍜実norm鐨勯『搴忎互鍙婃暟鎹被鍨嬶紝淇濊瘉鏁版嵁鍦板潃杩炵画
 
     float gNorm;
 
@@ -98,6 +98,11 @@ extern uint8_t bmi088_gyro_init(void);
 extern void BMI088_Read(IMU_Data_t *bmi088);
 
 extern IMU_Data_t BMI088;
+extern uint8_t BMI088_InitError;
+extern uint8_t BMI088_AccelChipId;
+extern uint8_t BMI088_GyroChipId;
+extern uint32_t BMI088_InitAttempts;
+extern uint32_t BMI088_InitSuccesses;
 
 
 

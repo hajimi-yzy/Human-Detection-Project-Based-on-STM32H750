@@ -25,8 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "Sensor_task.h"
-#include "Cloud_task.h"
+#include "debug_uart.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -53,9 +52,10 @@ osThreadId LED_taskHandle;
 osThreadId LegControl_taskHandle;
 osThreadId MPU_taskHandle;
 osThreadId PS2_taskHandle;
+osThreadId Peripheral_taskHandle;
 osThreadId Sensor_taskHandle;
-osThreadId Radar_taskHandle;
-osThreadId Cloud_taskHandle;
+osThreadId DigitalInput_taskHandle;
+osThreadId Debug_taskHandle;
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
@@ -67,9 +67,10 @@ extern void LED_Task(void const * argument);
 extern void LegControl_Task(void const * argument);
 extern void MPU_Task(void const * argument);
 extern void ps2_task(void const * argument);
+extern void Peripheral_Task(void const * argument);
 extern void Sensor_Task(void const * argument);
-extern void Radar_Task(void const * argument);
-extern void Cloud_Task(void const * argument);
+extern void DigitalInput_Task(void const * argument);
+extern void Debug_Task(void const * argument);
 
 void MX_FREERTOS_Init(void); /* (MISRA C 2004 rule 8.1) */
 
@@ -112,7 +113,7 @@ void MX_FREERTOS_Init(void) {
   /* USER CODE END RTOS_TIMERS */
 
   /* USER CODE BEGIN RTOS_QUEUES */
-  /* add queues, ... */
+  Debug_UART_QueueInit();
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
@@ -136,18 +137,22 @@ void MX_FREERTOS_Init(void) {
   osThreadDef(PS2_task, ps2_task, osPriorityNormal, 0, 128);
   PS2_taskHandle = osThreadCreate(osThread(PS2_task), NULL);
 
-  /* USER CODE BEGIN RTOS_THREADS */
-  /* definition and creation of Sensor_task */
-  osThreadDef(Sensor_task, Sensor_Task, osPriorityBelowNormal, 0, 256);
+  /* I2C/SC16 work stays below the gait and PS2 control tasks. */
+  osThreadDef(Peripheral_task, Peripheral_Task, osPriorityBelowNormal, 0, 768);
+  Peripheral_taskHandle = osThreadCreate(osThread(Peripheral_task), NULL);
+
+  osThreadDef(Sensor_task, Sensor_Task, osPriorityLow, 0, 512);
   Sensor_taskHandle = osThreadCreate(osThread(Sensor_task), NULL);
 
-  /* definition and creation of Radar_task */
-  osThreadDef(Radar_task, Radar_Task, osPriorityHigh, 0, 256);
-  Radar_taskHandle = osThreadCreate(osThread(Radar_task), NULL);
+  osThreadDef(DigitalInput_task, DigitalInput_Task, osPriorityLow, 0, 128);
+  DigitalInput_taskHandle =
+      osThreadCreate(osThread(DigitalInput_task), NULL);
 
-  /* definition and creation of Cloud_task */
-  osThreadDef(Cloud_task, Cloud_Task, osPriorityLow, 0, 256);
-  Cloud_taskHandle = osThreadCreate(osThread(Cloud_task), NULL);
+  osThreadDef(Debug_task, Debug_Task, osPriorityLow, 0, 768);
+  Debug_taskHandle = osThreadCreate(osThread(Debug_task), NULL);
+
+  /* USER CODE BEGIN RTOS_THREADS */
+  /* add threads, ... */
   /* USER CODE END RTOS_THREADS */
 
 }
@@ -158,33 +163,13 @@ void MX_FREERTOS_Init(void) {
  * @param  argument: Not used
  * @retval None
  */
-#include "debug_uart.h"
-#include "main.h"
-#include "bsp_dwt.h"
-#include "core_cm7.h"
-#include "usart.h"
-static void SystemClock_Config(uint32_t SYSCLKDivider);
-static void adj_sysfreq(float cpu_load_rate); // 调整系统主频
-extern uint32_t SystemCoreClock;
 /* USER CODE END Header_StartDefaultTask */
 void StartDefaultTask(void const * argument)
 {
   /* USER CODE BEGIN StartDefaultTask */
-  uint32_t count;
-  float cpu_load_rate;
-  uint32_t start_time, end_time;
-  start_time = xTaskGetTickCount();
   /* Infinite loop */
   for (;;)
   {
-//    if (count++ % 1000 == 0)
-//    {
-//      end_time = xTaskGetTickCount();
-//      cpu_load_rate = (1 - 1000.f / (end_time - start_time));
-//      start_time = end_time;
-//      APP_PRINT("cpu_load = %f%%\r\n", cpu_load_rate*100);
-//      //adj_sysfreq(cpu_load_rate);
-//    }
     osDelay(1);
   }
   /* USER CODE END StartDefaultTask */
@@ -192,88 +177,4 @@ void StartDefaultTask(void const * argument)
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
-static void adj_sysfreq(float cpu_load_rate) // 调整系统主频
-{
-  vTaskSuspendAll(); // 开启调度锁
-  HAL_Delay(5);
-  // 修改主频
-  float compulity = cpu_load_rate * SystemCoreClock / (600000000.f);
-
-  if (compulity > 0.4f)
-    SystemClock_Config(RCC_SYSCLK_DIV1);
-  else if (0.2f < compulity && compulity < 0.4f)
-    SystemClock_Config(RCC_SYSCLK_DIV2);
-  else if (0.1f < compulity && compulity < 0.2f)
-    SystemClock_Config(RCC_SYSCLK_DIV4);
-  else if (compulity < 0.1f)
-    SystemClock_Config(RCC_SYSCLK_DIV8);
-  // 修改system_tick适应新主频
-  SysTick->LOAD = SystemCoreClock / 1000 - 1;
-  DWT_set_CPU_Freq(SystemCoreClock/1000000);
-  xTaskResumeAll(); // 关闭调度锁，回复任务调度
-}
-
-
-static void SystemClock_Config(uint32_t SYSCLKDivider)
-{
-  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
-  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
-
-  /** Supply configuration update enable
-  */
-  HAL_PWREx_ConfigSupply(PWR_LDO_SUPPLY);
-
-  /** Configure the main internal regulator output voltage
-  */
-  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);
-
-  while (!__HAL_PWR_GET_FLAG(PWR_FLAG_VOSRDY))
-  {
-  }
-
-  __HAL_RCC_SYSCFG_CLK_ENABLE();
-  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE0);
-
-  while (!__HAL_PWR_GET_FLAG(PWR_FLAG_VOSRDY))
-  {
-  }
-
-  /** Initializes the RCC Oscillators according to the specified parameters
-  * in the RCC_OscInitTypeDef structure.
-  */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI | RCC_OSCILLATORTYPE_HSE;
-  RCC_OscInitStruct.HSEState = RCC_HSE_ON;
-  RCC_OscInitStruct.HSIState = RCC_HSI_DIV1;
-  RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
-  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
-  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
-  RCC_OscInitStruct.PLL.PLLM = 5;
-  RCC_OscInitStruct.PLL.PLLN = 240;
-  RCC_OscInitStruct.PLL.PLLP = 2;
-  RCC_OscInitStruct.PLL.PLLQ = 9;
-  RCC_OscInitStruct.PLL.PLLR = 2;
-  RCC_OscInitStruct.PLL.PLLRGE = RCC_PLL1VCIRANGE_2;
-  RCC_OscInitStruct.PLL.PLLVCOSEL = RCC_PLL1VCOWIDE;
-  RCC_OscInitStruct.PLL.PLLFRACN = 0;
-  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /** Initializes the CPU, AHB and APB buses clocks
-  */
-  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK | RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2 | RCC_CLOCKTYPE_D3PCLK1 | RCC_CLOCKTYPE_D1PCLK1;
-  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
-  RCC_ClkInitStruct.SYSCLKDivider = SYSCLKDivider;
-  RCC_ClkInitStruct.AHBCLKDivider = RCC_HCLK_DIV4;
-  RCC_ClkInitStruct.APB3CLKDivider = RCC_APB3_DIV2;
-  RCC_ClkInitStruct.APB1CLKDivider = RCC_APB1_DIV2;
-  RCC_ClkInitStruct.APB2CLKDivider = RCC_APB2_DIV2;
-  RCC_ClkInitStruct.APB4CLKDivider = RCC_APB4_DIV2;
-
-  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_2) != HAL_OK)
-  {
-    Error_Handler();
-  }
-}
 /* USER CODE END Application */

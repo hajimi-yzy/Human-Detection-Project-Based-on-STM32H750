@@ -1,4 +1,9 @@
+import json
+import socket
+import threading
+import time
 import unittest
+from unittest import mock
 
 import udp_sensor_receiver as receiver
 
@@ -6,6 +11,7 @@ import udp_sensor_receiver as receiver
 class UnifiedTelemetryValidationTest(unittest.TestCase):
     def setUp(self):
         receiver._last_sequence.clear()
+        receiver._control_sequences.clear()
 
     @staticmethod
     def packet(seq=1):
@@ -32,6 +38,32 @@ class UnifiedTelemetryValidationTest(unittest.TestCase):
             },
         }
 
+    @staticmethod
+    def wifi_status():
+        return {
+            "supported": True,
+            "state": "success",
+            "action": "query",
+            "request_id": "request-wifi-status",
+            "error": None,
+            "feature_enabled": True,
+            "scanning": False,
+            "connected": True,
+            "ssid": "RescueNet",
+            "ip": "198.51.100.23",
+            "rssi": -51,
+            "wifi_uplink_selected": True,
+            "active_uplink": "wifi",
+            "networks": [{
+                "ssid": "RescueNet",
+                "rssi": -51,
+                "channel": 6,
+                "security": "wpa2",
+                "secured": True,
+                "supported": True,
+            }],
+        }
+
     def test_missing_group_is_accepted_as_na(self):
         packet = self.packet()
         del packet["gps"]
@@ -48,8 +80,106 @@ class UnifiedTelemetryValidationTest(unittest.TestCase):
             "timestamp": 1234,
         }
         normalized = receiver._normalize_packet(heartbeat)
+        self.assertIsNotNone(normalized)
         self.assertTrue(normalized["heartbeat"])
+        self.assertTrue(normalized["status_only"])
+        self.assertIsNone(normalized["wifi_sta"])
         self.assertTrue(receiver._is_new_sequence(normalized))
+
+    def test_status_accepts_wifi_only_and_strips_accidental_passwords(self):
+        wifi_status = self.wifi_status()
+        wifi_status["password"] = "must-never-leave-device"
+        wifi_status["networks"][0]["password"] = "also-secret"
+        packet = {
+            "protocol": "ESUT/1",
+            "kind": "status",
+            "device_id": "esp32s3-01",
+            "boot_id": "89ABCDEF",
+            "timestamp": 1234,
+            "wifi_sta": wifi_status,
+        }
+
+        normalized = receiver._normalize_packet(packet)
+
+        self.assertIsNotNone(normalized)
+        self.assertTrue(normalized["status_only"])
+        self.assertFalse(normalized["heartbeat"])
+        self.assertIsNone(normalized["ap_stream"])
+        self.assertIsNone(normalized["modem_4g"])
+        self.assertIsNone(normalized["video_fps"])
+        self.assertEqual(normalized["wifi_sta"]["ssid"], "RescueNet")
+        self.assertNotIn("password", normalized["wifi_sta"])
+        self.assertNotIn("password", normalized["wifi_sta"]["networks"][0])
+
+    def test_wifi_status_survives_later_heartbeat_without_wifi_state(self):
+        original_schedule = receiver._schedule_broadcast
+        original_control_schedule = receiver._schedule_ap_stream_broadcast
+        receiver._schedule_broadcast = lambda *args, **kwargs: None
+        receiver._schedule_ap_stream_broadcast = lambda *args, **kwargs: None
+        stop_event = threading.Event()
+        worker = threading.Thread(
+            target=receiver._udp_sensor_thread,
+            args=(0, None, stop_event),
+            daemon=True,
+        )
+        sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+        def wait_until(predicate, timeout=2.0):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                if predicate():
+                    return True
+                time.sleep(0.01)
+            return False
+
+        try:
+            worker.start()
+            self.assertTrue(wait_until(lambda: receiver._sock is not None))
+            with receiver._state_lock:
+                port = receiver._sock.getsockname()[1]
+
+            status = {
+                "protocol": "ESUT/1",
+                "kind": "status",
+                "device_id": "esp32s3-01",
+                "boot_id": "89ABCDEF",
+                "timestamp": 1234,
+                "wifi_sta": self.wifi_status(),
+            }
+            sender.sendto(
+                json.dumps(status).encode("utf-8"), ("127.0.0.1", port)
+            )
+            self.assertTrue(wait_until(
+                lambda: receiver.get_wifi_sta_state().get("request_id")
+                == "request-wifi-status"
+            ))
+
+            heartbeat = {
+                "protocol": "ESUT/1",
+                "kind": "heartbeat",
+                "device_id": "esp32s3-01",
+                "boot_id": "89ABCDEF",
+                "timestamp": 5678,
+            }
+            sender.sendto(
+                json.dumps(heartbeat).encode("utf-8"), ("127.0.0.1", port)
+            )
+
+            def heartbeat_processed():
+                with receiver._state_lock:
+                    return receiver._esp_meta.get("timestamp") == 5678
+
+            self.assertTrue(wait_until(heartbeat_processed))
+            saved = receiver.get_wifi_sta_state()
+            self.assertEqual(saved["request_id"], "request-wifi-status")
+            self.assertEqual(saved["ssid"], "RescueNet")
+            self.assertEqual(saved["active_uplink"], "wifi")
+        finally:
+            stop_event.set()
+            sender.close()
+            worker.join(timeout=2.0)
+            receiver._schedule_broadcast = original_schedule
+            receiver._schedule_ap_stream_broadcast = original_control_schedule
 
     def test_heartbeat_accepts_ap_stream_state(self):
         heartbeat = {
@@ -206,16 +336,18 @@ class UnifiedTelemetryValidationTest(unittest.TestCase):
         })
 
     def test_ps2_command_uses_esctl_device_identity(self):
-        payload = receiver._prepare_command_payload(
-            {
-                "cmd": "ps2_button",
-                "button": "PAD_UP",
-                "state": "down",
-                "request_id": "req-2",
-            },
-            "esp32s3-01",
-            "89ABCDEF",
-        )
+        with mock.patch.object(
+                receiver.time, "time_ns", return_value=0x12345678 * 1_000_000):
+            payload = receiver._prepare_command_payload(
+                {
+                    "cmd": "ps2_button",
+                    "button": "PAD_UP",
+                    "state": "down",
+                    "request_id": "req-2",
+                },
+                "esp32s3-01",
+                "89ABCDEF",
+            )
         self.assertEqual(payload, {
             "protocol": "ESCTL/1",
             "kind": "command",
@@ -223,8 +355,79 @@ class UnifiedTelemetryValidationTest(unittest.TestCase):
             "request_id": "req-2",
             "device_id": "esp32s3-01",
             "boot_id": "89ABCDEF",
+            "control_seq": 0x12345678,
             "params": {"button": "PAD_UP", "state": "down"},
         })
+
+    def test_ps2_control_sequence_increments_within_same_millisecond(self):
+        command = {
+            "cmd": "ps2_button",
+            "button": "PAD_LEFT",
+            "state": "down",
+            "request_id": "req-sequence",
+        }
+        with mock.patch.object(
+                receiver.time, "time_ns", return_value=123456789 * 1_000_000):
+            first = receiver._prepare_command_payload(
+                command, "esp32s3-01", "89ABCDEF")
+            second = receiver._prepare_command_payload(
+                command, "esp32s3-01", "89ABCDEF")
+
+        self.assertEqual(first["control_seq"], 123456789)
+        self.assertEqual(second["control_seq"], 123456790)
+
+    def test_ps2_control_sequence_is_independent_per_device(self):
+        command = {
+            "cmd": "ps2_button",
+            "button": "PAD_RIGHT",
+            "state": "up",
+            "request_id": "req-device",
+        }
+        with mock.patch.object(
+                receiver.time, "time_ns", return_value=5000 * 1_000_000):
+            first = receiver._prepare_command_payload(
+                command, "esp32s3-01", "89ABCDEF")
+            second = receiver._prepare_command_payload(
+                command, "esp32s3-02", "01234567")
+
+        self.assertEqual(first["control_seq"], 5000)
+        self.assertEqual(second["control_seq"], 5000)
+
+    def test_ps2_control_sequence_state_is_bounded(self):
+        with mock.patch.object(receiver.time, "time_ns", return_value=1_000_000):
+            for index in range(receiver.MAX_CONTROL_SEQUENCE_DEVICES + 2):
+                receiver._next_control_sequence("device-%03d" % index)
+
+        self.assertEqual(
+            len(receiver._control_sequences),
+            receiver.MAX_CONTROL_SEQUENCE_DEVICES,
+        )
+        self.assertNotIn("device-000", receiver._control_sequences)
+        self.assertNotIn("device-001", receiver._control_sequences)
+        self.assertIn("device-129", receiver._control_sequences)
+
+    def test_time_seed_survives_server_restart_and_wraps_safely(self):
+        command = {
+            "cmd": "ps2_button",
+            "button": "PAD_DOWN",
+            "state": "down",
+            "request_id": "req-restart",
+        }
+        with mock.patch.object(
+                receiver.time, "time_ns", return_value=0xFFFFFFFE * 1_000_000):
+            before_restart = receiver._prepare_command_payload(
+                command, "esp32s3-01", "89ABCDEF")["control_seq"]
+
+        receiver._control_sequences.clear()
+        with mock.patch.object(
+                receiver.time, "time_ns", return_value=0x100000001 * 1_000_000):
+            after_restart = receiver._prepare_command_payload(
+                command, "esp32s3-01", "89ABCDEF")["control_seq"]
+
+        self.assertEqual(before_restart, 0xFFFFFFFE)
+        self.assertEqual(after_restart, 1)
+        self.assertTrue(receiver._uint32_is_newer(
+            after_restart, before_restart))
 
     def test_modem_and_video_commands_use_typed_esctl_payloads(self):
         modem = receiver._prepare_command_payload({
@@ -316,7 +519,7 @@ class UnifiedTelemetryValidationTest(unittest.TestCase):
 
     def test_invalid_ps2_payload_is_rejected_before_udp_send(self):
         for button, state in (
-                ("CAMERA_LEFT", "down"), ("PAD_UP", "hold"),
+                ("START", "down"), ("CAMERA_LEFT", "down"), ("PAD_UP", "hold"),
                 (["PAD_UP"], "down"), ("PAD_UP", ["down"])):
             with self.subTest(button=button, state=state):
                 self.assertIsNone(receiver._prepare_command_payload(

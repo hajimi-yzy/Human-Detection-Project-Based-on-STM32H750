@@ -1,46 +1,46 @@
 
 /*************************** Dongguan-University of Technology -ACE**************************
  * @file    pid.c
- * @author  Ö£½Üå«
+ * @author  éƒ‘æ°ç€š
  * @version V1.0.3
  * @date    2022/11/19
  * @brief
  ******************************************************************************
  * @verbatim
- *  ÒÑ¾­°Ñ³£ÓÃµÄpidÄ£Ê½¶¼¼Ó½øÈ¥ÁË£¬»¹ÓĞÂË²¨Æ÷Ò»Ğ©Ã»ÓĞÊµÏÖ
- *  Ê¹ÓÃ·½·¨£º
- *      ÏÈ´´½¨Ò»¸öpid½á¹¹Ìå¡£
- *      ³õÊ¼»¯£º
- *            ÏÈÊ¹ÓÃPidInit£¬×¢ÒâÄ£Ê½ÊÇÔÚÕâÀïÉèÖÃ£¬ÓÃ | Á´½Ó
- *            È»ºóÊ¹ÓÃPidInitMode½«Ã¿¸öÄ£Ê½Öğ¸ö¸³Öµ
- *      Ê¹ÓÃ£ºPidCalculate
+ *  å·²ç»æŠŠå¸¸ç”¨çš„pidæ¨¡å¼éƒ½åŠ è¿›å»äº†ï¼Œè¿˜æœ‰æ»¤æ³¢å™¨ä¸€äº›æ²¡æœ‰å®ç°
+ *  ä½¿ç”¨æ–¹æ³•ï¼š
+ *      å…ˆåˆ›å»ºä¸€ä¸ªpidç»“æ„ä½“ã€‚
+ *      åˆå§‹åŒ–ï¼š
+ *            å…ˆä½¿ç”¨PidInitï¼Œæ³¨æ„æ¨¡å¼æ˜¯åœ¨è¿™é‡Œè®¾ç½®ï¼Œç”¨ | é“¾æ¥
+ *            ç„¶åä½¿ç”¨PidInitModeå°†æ¯ä¸ªæ¨¡å¼é€ä¸ªèµ‹å€¼
+ *      ä½¿ç”¨ï¼šPidCalculate
  *            pid_clear
  *            User_Fun_Callback_Register
- *  demo£º
- *       pid_parameter_t motor6020pid_s;//¶¨ÒåÒ»¸öpid½á¹¹Ìå
- *       PidInit(&motor6020pid_s,20,0,0,Output_Limit | Integral_Limit);//Ê¹ÓÃÊä³öÏŞ·ùºÍ»ı·ÖÏŞ·ùÄ£Ê½
- *       PidInitMode(&motor6020pid_s,Integral_Limit,1000,0);//»ı·ÖÏŞ·ùÄ£Ê½ÉèÖÃ
- *	     PidInitMode(&motor6020pid_s,Output_Limit,30000,0);//Êä³öÏŞ·ùÄ£Ê½ÉèÖÃ
+ *  demoï¼š
+ *       pid_parameter_t motor6020pid_s;//å®šä¹‰ä¸€ä¸ªpidç»“æ„ä½“
+ *       PidInit(&motor6020pid_s,20,0,0,Output_Limit | Integral_Limit);//ä½¿ç”¨è¾“å‡ºé™å¹…å’Œç§¯åˆ†é™å¹…æ¨¡å¼
+ *       PidInitMode(&motor6020pid_s,Integral_Limit,1000,0);//ç§¯åˆ†é™å¹…æ¨¡å¼è®¾ç½®
+ *	     PidInitMode(&motor6020pid_s,Output_Limit,30000,0);//è¾“å‡ºé™å¹…æ¨¡å¼è®¾ç½®
  *          while(1)
  *          {
- *             ActualValue = sersor();                     //»ñÈ¡Êı¾İ
- *             setvalue  = setclaculate();                 //»ñÈ¡Êı¾İ
- *             PidCalculate(&motor6020pid_s,setvalue,ActualValue);   //¼ÆËã
+ *             ActualValue = sersor();                     //è·å–æ•°æ®
+ *             setvalue  = setclaculate();                 //è·å–æ•°æ®
+ *             PidCalculate(&motor6020pid_s,setvalue,ActualValue);   //è®¡ç®—
  *          }
  *
  * @attention
- *      ÇëÈ·±£User_Fun_Callback_Register×¢²áÁËº¯ÊıÔÙÊ¹ÓÃ½á¹¹ÌåÖĞµÄ×Ô¶¨Òåº¯Êı
- *      ËÀÇøÄ¬ÈÏÊÇÊ¹ÓÃµÄ£¬Èç¹û²»Ê¹ÓÃ£¬²»ÓÃÀí»á¾ÍĞĞ£¬Ê¹ÓÃÁË»áÔÚËÀÇøÄÚÇå³ıpid¡£
+ *      è¯·ç¡®ä¿User_Fun_Callback_Registeræ³¨å†Œäº†å‡½æ•°å†ä½¿ç”¨ç»“æ„ä½“ä¸­çš„è‡ªå®šä¹‰å‡½æ•°
+ *      æ­»åŒºé»˜è®¤æ˜¯ä½¿ç”¨çš„ï¼Œå¦‚æœä¸ä½¿ç”¨ï¼Œä¸ç”¨ç†ä¼šå°±è¡Œï¼Œä½¿ç”¨äº†ä¼šåœ¨æ­»åŒºå†…æ¸…é™¤pidã€‚
  * @version
- * v1.0.1 Ìí¼ÓÁË²½½øÊ½PID£¬ËùÓĞ¹¦ÄÜ´ıÑéÖ¤
- * V1.0.2 Ìí¼ÓÁËºÜ¶à×¢ÊÍ£¬Integral_Limit £¬Output_Limit £¬StepInÄ£Ê½ÒÑÑéÖ¤£¬Derivative_On_MeasurementËÆºõÓĞµãÎÊÌâ
- * V1.0.3 Ìí¼ÓÁË»ı·ÖºÍÊä³öÂË²¨£¬´ıÑéÖ¤
+ * v1.0.1 æ·»åŠ äº†æ­¥è¿›å¼PIDï¼Œæ‰€æœ‰åŠŸèƒ½å¾…éªŒè¯
+ * V1.0.2 æ·»åŠ äº†å¾ˆå¤šæ³¨é‡Šï¼ŒIntegral_Limit ï¼ŒOutput_Limit ï¼ŒStepInæ¨¡å¼å·²éªŒè¯ï¼ŒDerivative_On_Measurementä¼¼ä¹æœ‰ç‚¹é—®é¢˜
+ * V1.0.3 æ·»åŠ äº†ç§¯åˆ†å’Œè¾“å‡ºæ»¤æ³¢ï¼Œå¾…éªŒè¯
  ************************** Dongguan-University of Technology -ACE***************************/
 #include "pid.h"
 #include <string.h>
 #define abs(x) ((x) > (0) ? (x) : (-(x)))
 
-/*--------------------º¯ÊıÉùÃ÷-----------------------*/
+/*--------------------å‡½æ•°å£°æ˜-----------------------*/
 static fp32 first_order_filter(first_order_filter_t *first_order_filter_type, fp32 input);
 static void f_Separated_Integral(pid_parameter_t *pid);
 static void f_Integral_Limit(pid_parameter_t *pid);
@@ -50,12 +50,12 @@ static void f_Output_Limit(pid_parameter_t *pid);
 static void f_StepIn(pid_parameter_t *pid);
 /*---------------------------------------------------------*/
 /**
- * @brief          PID³õÊ¼»¯
- * @param[in]      ³õÊ¼»¯µÄpid½á¹¹Ìå
- * @param[in]      pidµÄp
- * @param[in]      pidµÄi
- * @param[in]      pidµÄd
- * @param[in]      pidÄ£Ê½ Ïê¼ûpid_mode_eÃ¶¾Ù
+ * @brief          PIDåˆå§‹åŒ–
+ * @param[in]      åˆå§‹åŒ–çš„pidç»“æ„ä½“
+ * @param[in]      pidçš„p
+ * @param[in]      pidçš„i
+ * @param[in]      pidçš„d
+ * @param[in]      pidæ¨¡å¼ è¯¦è§pid_mode_eæšä¸¾
  * @retval         none
  */
 void PidInit(pid_parameter_t *pid, fp32 kp, fp32 ki, fp32 kd, uint32_t mode)
@@ -68,20 +68,20 @@ void PidInit(pid_parameter_t *pid, fp32 kp, fp32 ki, fp32 kd, uint32_t mode)
     pid->mode = mode;
 }
 /**
- * @brief          PIDÄ£Ê½³õÊ¼»¯
- * @param[in]      ³õÊ¼»¯µÄpid½á¹¹Ìå
- * @param[in]      Òª³õÊ¼»¯µÄmodeÖµ Ïê¼ûpid_mode_eÃ¶¾Ù
- *                 ÒÔÏÂÎª²»Í¬µÄmodeĞèÒªÌîÈëµÄÖµ
- *                 NONE                         num1¡¢num2¶¼²»Ìî
- *                 Deadzone                     num1 ËÀÇø·¶Î§
- *                 Integral_Limit               num1 »ı·ÖÏŞ·ù×î´óÖµ
- *                 Output_Limit                 num1 Êä³öÏŞ·ùÖµ Õâ¸öÊÇ¾ø¶ÔÖµ
- *                 Derivative_On_Measurement    num1 ¹ßĞÔÏµÊı
- *                 Separated_Integral           num1 »ı·Ö·ÖÀëÉÏÏŞ num2»ı·Ö·ÖÀëÏÂÏŞ
- *                 ChangingIntegrationRate      num1 Îª±ä»ı·ÖÉÏÏŞ num2Îª±ä»ı·ÖÏÂÏŞ
- *                 OutputFilter                 num1 ÎªÂË²¨ÏµÊı
- *                 DerivativeFilter             num1 ÎªÂË²¨ÏµÊı
- *                 StepIN                       num1 ²½½øÊı
+ * @brief          PIDæ¨¡å¼åˆå§‹åŒ–
+ * @param[in]      åˆå§‹åŒ–çš„pidç»“æ„ä½“
+ * @param[in]      è¦åˆå§‹åŒ–çš„modeå€¼ è¯¦è§pid_mode_eæšä¸¾
+ *                 ä»¥ä¸‹ä¸ºä¸åŒçš„modeéœ€è¦å¡«å…¥çš„å€¼
+ *                 NONE                         num1ã€num2éƒ½ä¸å¡«
+ *                 Deadzone                     num1 æ­»åŒºèŒƒå›´
+ *                 Integral_Limit               num1 ç§¯åˆ†é™å¹…æœ€å¤§å€¼
+ *                 Output_Limit                 num1 è¾“å‡ºé™å¹…å€¼ è¿™ä¸ªæ˜¯ç»å¯¹å€¼
+ *                 Derivative_On_Measurement    num1 æƒ¯æ€§ç³»æ•°
+ *                 Separated_Integral           num1 ç§¯åˆ†åˆ†ç¦»ä¸Šé™ num2ç§¯åˆ†åˆ†ç¦»ä¸‹é™
+ *                 ChangingIntegrationRate      num1 ä¸ºå˜ç§¯åˆ†ä¸Šé™ num2ä¸ºå˜ç§¯åˆ†ä¸‹é™
+ *                 OutputFilter                 num1 ä¸ºæ»¤æ³¢ç³»æ•°
+ *                 DerivativeFilter             num1 ä¸ºæ»¤æ³¢ç³»æ•°
+ *                 StepIN                       num1 æ­¥è¿›æ•°
  * @retval         none
  */
 void PidInitMode(pid_parameter_t *pid, uint32_t mode, fp32 num1, fp32 num2)
@@ -123,62 +123,62 @@ void PidInitMode(pid_parameter_t *pid, uint32_t mode, fp32 num1, fp32 num2)
     return;
 }
 /**
- * @brief          PIDÍ¨ÓÃ¼ÆËã
- * @param[in]      ´ı¼ÆËãµÄpid½á¹¹Ìå
- * @param[in]      Éè¶¨Öµ
- * @param[in]      Êµ¼ÊÖµ
+ * @brief          PIDé€šç”¨è®¡ç®—
+ * @param[in]      å¾…è®¡ç®—çš„pidç»“æ„ä½“
+ * @param[in]      è®¾å®šå€¼
+ * @param[in]      å®é™…å€¼
  * @retval         none
  */
 fp32 PidCalculate(pid_parameter_t *pid, fp32 SetValue, fp32 ActualValue)
 {
     pid->SetValue = SetValue;
-    // ²½½øÊ½pid
+    // æ­¥è¿›å¼pid
     if (pid->mode & StepIn)
         f_StepIn(pid);
     pid->ActualValue = ActualValue;
     pid->error = pid->SetValue - pid->ActualValue;
     pid->Derror = pid->error - pid->LastError;
-    if (abs(pid->error) > pid->deadband) //ËÀÇø
+    if (abs(pid->error) > pid->deadband) //æ­»åŒº
     {
         pid->Pout = pid->error * pid->Kp;
         pid->Ierror += pid->error;
 
-        // Î¢·ÖÏÈĞĞ
+        // å¾®åˆ†å…ˆè¡Œ
         if (pid->mode & Derivative_On_Measurement)
             f_Derivative_On_Measurement(pid);
         else
             pid->Dout = pid->Kd * pid->Derror;
 
-        // ±ä»ı·Ö
+        // å˜ç§¯åˆ†
         if (pid->mode & ChangingIntegrationRate)
             Changing_Integration_Rate(pid);
 
-        // »ı·ÖÏŞ·ù
+        // ç§¯åˆ†é™å¹…
         if (pid->mode & Integral_Limit)
             f_Integral_Limit(pid);
         pid->Iout = pid->Ki * pid->Ierror;
 
-        // »ı·Ö·ÖÀë ×¢ÒâĞèÒª·ÅÔÚiout¼ÆËãºó
+        // ç§¯åˆ†åˆ†ç¦» æ³¨æ„éœ€è¦æ”¾åœ¨ioutè®¡ç®—å
         if (pid->mode & Separated_Integral)
             f_Separated_Integral(pid);
 
-        // Î¢·ÖÂË²¨
+        // å¾®åˆ†æ»¤æ³¢
         if (pid->mode & DerivativeFilter)
             pid->Dout = first_order_filter(&pid->d_filter, pid->Dout);
 
         pid->out = pid->Pout + pid->Iout + pid->Dout;
 
-        // Êä³öÂË²¨
+        // è¾“å‡ºæ»¤æ³¢
         if (pid->mode & OutputFilter)
             pid->out = first_order_filter(&pid->out_filter, pid->out);
 
-        // Êä³öÏŞ·ù
+        // è¾“å‡ºé™å¹…
         if (pid->mode & Output_Limit)
             f_Output_Limit(pid);
     }
     else
     {
-        //pid_clear(pid); ¸¡µãÊı0Óë0±È½ÏÊ±²»ÖªµÀÎªÊ²Ã´»á½øÕâÀï
+        //pid_clear(pid); æµ®ç‚¹æ•°0ä¸0æ¯”è¾ƒæ—¶ä¸çŸ¥é“ä¸ºä»€ä¹ˆä¼šè¿›è¿™é‡Œ
     }
 
     pid->LastActualValue = pid->ActualValue;
@@ -189,10 +189,10 @@ fp32 PidCalculate(pid_parameter_t *pid, fp32 SetValue, fp32 ActualValue)
     return pid->out;
 }
 /**
- * @brief          PIDÇå³ı
- * @param[in]      ´ıÇå³ıµÄpid½á¹¹Ìå
+ * @brief          PIDæ¸…é™¤
+ * @param[in]      å¾…æ¸…é™¤çš„pidç»“æ„ä½“
  * @retval         none
- * @attention      Ö»ÊÇÇå³ıËùÓĞ¼ÆËãµÄÊı¾İ£¬²»»áÇå³ıpid»òÕßÄ£Ê½µÄÊı¾İ
+ * @attention      åªæ˜¯æ¸…é™¤æ‰€æœ‰è®¡ç®—çš„æ•°æ®ï¼Œä¸ä¼šæ¸…é™¤pidæˆ–è€…æ¨¡å¼çš„æ•°æ®
  */
 void pid_clear(pid_parameter_t *pid)
 {
@@ -203,9 +203,9 @@ void pid_clear(pid_parameter_t *pid)
     pid->d_filter.last_input = pid->out_filter.last_input = 0;
 }
 /**
- * @brief          PID»Øµ÷º¯Êı×¢²á
- * @param[in]      ´ı×¢²áµÄpid½á¹¹Ìå
- * @param[in]      ½«Òª×¢²áµÄº¯Êı
+ * @brief          PIDå›è°ƒå‡½æ•°æ³¨å†Œ
+ * @param[in]      å¾…æ³¨å†Œçš„pidç»“æ„ä½“
+ * @param[in]      å°†è¦æ³¨å†Œçš„å‡½æ•°
  * @retval         none
  * @attention      none
  */
@@ -214,13 +214,13 @@ void User_Fun_Callback_Register(pid_parameter_t *pid, void (*User_Fun)(struct Pi
     pid->User_Fun = User_Fun;
 }
 
-/*------------------------------Ó¦ÓÃ---------------------------------*/
+/*------------------------------åº”ç”¨---------------------------------*/
 /**
- * @brief          µç»úËÙ¶È»·¿ØÖÆËã·¨
- * @param[in]      ËÙ¶È»·pid½á¹¹Ìå
- * @param[in]      Éè¶¨ËÙ¶ÈÖµ
- * @param[in]      Êµ¼ÊÖµ
- * @retval         ¼ÆËãÖµ
+ * @brief          ç”µæœºé€Ÿåº¦ç¯æ§åˆ¶ç®—æ³•
+ * @param[in]      é€Ÿåº¦ç¯pidç»“æ„ä½“
+ * @param[in]      è®¾å®šé€Ÿåº¦å€¼
+ * @param[in]      å®é™…å€¼
+ * @retval         è®¡ç®—å€¼
  */
 int16_t motor_speed_control(pid_parameter_t *spid, fp32 setSpeed, fp32 actualSpeed)
 {
@@ -228,26 +228,26 @@ int16_t motor_speed_control(pid_parameter_t *spid, fp32 setSpeed, fp32 actualSpe
 }
 
 /**
- * @brief          µç»úËÙ¶ÈÎ»ÖÃ»·´®¼¶¿ØÖÆËã·¨
- * @param[in]      ËÙ¶È»·pid½á¹¹Ìå
- * @param[in]      Î»ÖÃ»·pid½á¹¹Ìå
- * @param[in]      Éè¶¨Î»ÖÃÖµ
- * @param[in]      Êµ¼ÊÎ»ÖÃÖµ
- * @param[in]      Êµ¼ÊËÙ¶ÈÖµ
- * @retval         ¼ÆËãÖµ
+ * @brief          ç”µæœºé€Ÿåº¦ä½ç½®ç¯ä¸²çº§æ§åˆ¶ç®—æ³•
+ * @param[in]      é€Ÿåº¦ç¯pidç»“æ„ä½“
+ * @param[in]      ä½ç½®ç¯pidç»“æ„ä½“
+ * @param[in]      è®¾å®šä½ç½®å€¼
+ * @param[in]      å®é™…ä½ç½®å€¼
+ * @param[in]      å®é™…é€Ÿåº¦å€¼
+ * @retval         è®¡ç®—å€¼
  */
 int16_t motor_position_speed_control(pid_parameter_t *speed_pid, pid_parameter_t *position_pid, fp32 setPosition, fp32 actual_position, fp32 actual_speed)
 {
-    speed_pid->SetValue = PidCalculate(position_pid, setPosition, actual_position); //ËÙ¶È»·Éè¶¨ÖµÓÉÎ»ÖÃ»·´¦Àí
-    return PidCalculate(speed_pid, speed_pid->SetValue, actual_speed);              //µç»úÊä³öÁ¿
+    speed_pid->SetValue = PidCalculate(position_pid, setPosition, actual_position); //é€Ÿåº¦ç¯è®¾å®šå€¼ç”±ä½ç½®ç¯å¤„ç†
+    return PidCalculate(speed_pid, speed_pid->SetValue, actual_speed);              //ç”µæœºè¾“å‡ºé‡
 }
 
-/*------------------------------ÒÔÏÂÎªÄÚ²¿º¯Êı---------------------------------*/
+/*------------------------------ä»¥ä¸‹ä¸ºå†…éƒ¨å‡½æ•°---------------------------------*/
 /**
- * @brief          Ò»½×µÍÍ¨ÂË²¨¼ÆËã
- * @param[in]      µÍÍ¨ÂË²¨½á¹¹Ìå
- * @param[in]      ÊäÈëÖµ
- * @retval         Êä³öÖµ
+ * @brief          ä¸€é˜¶ä½é€šæ»¤æ³¢è®¡ç®—
+ * @param[in]      ä½é€šæ»¤æ³¢ç»“æ„ä½“
+ * @param[in]      è¾“å…¥å€¼
+ * @retval         è¾“å‡ºå€¼
  * @attention      none
  */
 fp32 first_order_filter(first_order_filter_t *first_order_filter_type, fp32 input)
@@ -259,10 +259,10 @@ fp32 first_order_filter(first_order_filter_t *first_order_filter_type, fp32 inpu
     return first_order_filter_type->out;
 }
 /**
- * @brief          Î¢·ÖÏÈĞĞpid
- * @param[in]      pid½á¹¹Ìå
+ * @brief          å¾®åˆ†å…ˆè¡Œpid
+ * @param[in]      pidç»“æ„ä½“
  * @retval         none
- * @attention      ËÆºõ´æÔÚÎÊÌâ Ïê¼û https://blog.csdn.net/foxclever/article/details/80633275
+ * @attention      ä¼¼ä¹å­˜åœ¨é—®é¢˜ è¯¦è§ https://blog.csdn.net/foxclever/article/details/80633275
  */
 void f_Derivative_On_Measurement(pid_parameter_t *PID)
 {
@@ -275,10 +275,10 @@ void f_Derivative_On_Measurement(pid_parameter_t *PID)
     PID->Dout = c1 * PID->Dout + c2 * PID->ActualValue + c3 * PID->LastActualValue;
 }
 /**
- * @brief          ²½½øÊ½pid
- * @param[in]      pid½á¹¹Ìå
+ * @brief          æ­¥è¿›å¼pid
+ * @param[in]      pidç»“æ„ä½“
  * @retval         none
- * @attention      Ïê¼û https://blog.csdn.net/foxclever/article/details/81151898
+ * @attention      è¯¦è§ https://blog.csdn.net/foxclever/article/details/81151898
  */
 void f_StepIn(pid_parameter_t *pid)
 {
@@ -309,10 +309,10 @@ void f_StepIn(pid_parameter_t *pid)
     }
 }
 /**
- * @brief          »ı·Ö·ÖÀë
- * @param[in]      pid½á¹¹Ìå
+ * @brief          ç§¯åˆ†åˆ†ç¦»
+ * @param[in]      pidç»“æ„ä½“
  * @retval         none
- * @attention      µ±³¬¹ıãĞÖµµÄÊ±ºò°ÉioutÇåÁã¾ÍĞĞ
+ * @attention      å½“è¶…è¿‡é˜ˆå€¼çš„æ—¶å€™å§ioutæ¸…é›¶å°±è¡Œ
  */
 void f_Separated_Integral(pid_parameter_t *pid)
 {
@@ -320,10 +320,10 @@ void f_Separated_Integral(pid_parameter_t *pid)
         pid->Iout = 0;
 }
 /**
- * @brief          »ı·ÖÏŞ·ù
- * @param[in]      pid½á¹¹Ìå
+ * @brief          ç§¯åˆ†é™å¹…
+ * @param[in]      pidç»“æ„ä½“
  * @retval         none
- * @attention      µ±³¬¹ıãĞÖµµÄÊ±ºò°ÉioutÇåÁã¾ÍĞĞ
+ * @attention      å½“è¶…è¿‡é˜ˆå€¼çš„æ—¶å€™å§ioutæ¸…é›¶å°±è¡Œ
  */
 void f_Integral_Limit(pid_parameter_t *pid)
 {
@@ -337,19 +337,19 @@ void f_Integral_Limit(pid_parameter_t *pid)
     }
 }
 /**
- * @brief          ±ä»ı·ÖÏµÊı´¦Àíº¯Êı£¬ÊµÏÖÒ»¸öÊä³ö0ºÍ1Ö®¼äµÄ·Ö¶ÎÏßĞÔº¯Êı
- * @param[in]      pid½á¹¹Ìå
+ * @brief          å˜ç§¯åˆ†ç³»æ•°å¤„ç†å‡½æ•°ï¼Œå®ç°ä¸€ä¸ªè¾“å‡º0å’Œ1ä¹‹é—´çš„åˆ†æ®µçº¿æ€§å‡½æ•°
+ * @param[in]      pidç»“æ„ä½“
  * @retval         none
- * @attention      µ±Æ«²îµÄ¾ø¶ÔÖµĞ¡ÓÚ×îĞ¡ÖµÊ±£¬Êä³öÎª1£»µ±Æ«²îµÄ¾ø¶ÔÖµ´óÓÚ×î´óÖµÊ±£¬Êä³öÎª0
- *                 µ±Æ«²îµÄ¾ø¶ÔÖµ½éÓÚ×î´óÖµºÍ×îĞ¡ÖµÖ®¼äÊ±£¬Êä³öÔÚ0ºÍ1Ö®¼äÏßĞÔ±ä»¯
+ * @attention      å½“åå·®çš„ç»å¯¹å€¼å°äºæœ€å°å€¼æ—¶ï¼Œè¾“å‡ºä¸º1ï¼›å½“åå·®çš„ç»å¯¹å€¼å¤§äºæœ€å¤§å€¼æ—¶ï¼Œè¾“å‡ºä¸º0
+ *                 å½“åå·®çš„ç»å¯¹å€¼ä»‹äºæœ€å¤§å€¼å’Œæœ€å°å€¼ä¹‹é—´æ—¶ï¼Œè¾“å‡ºåœ¨0å’Œ1ä¹‹é—´çº¿æ€§å˜åŒ–
  */
 void Changing_Integration_Rate(pid_parameter_t *pid)
 {
-    if (abs(pid->error) <= pid->errorabsmin) //×îĞ¡Öµ
+    if (abs(pid->error) <= pid->errorabsmin) //æœ€å°å€¼
     {
         return;
     }
-    else if (abs(pid->error) > pid->errorabsmax) //×î´óÖµ
+    else if (abs(pid->error) > pid->errorabsmax) //æœ€å¤§å€¼
     {
         pid->Ierror = 0.0f;
     }
@@ -359,8 +359,8 @@ void Changing_Integration_Rate(pid_parameter_t *pid)
     }
 }
 /**
- * @brief          Êä³öÏŞ·ù
- * @param[in]      pid½á¹¹Ìå
+ * @brief          è¾“å‡ºé™å¹…
+ * @param[in]      pidç»“æ„ä½“
  * @retval         none
  * @attention      none
  */

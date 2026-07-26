@@ -7,7 +7,7 @@ import time
 
 from aiohttp import web
 
-from api_handler import setup_api_routes
+from api_handler import periodic_location_event_recorder, setup_api_routes
 from mjpeg_server import mjpeg_handler, start_ffmpeg, stop_ffmpeg
 from tcp_receiver import start_tcp_receiver
 from udp_receiver import start_udp_receiver
@@ -31,7 +31,8 @@ async def telemetry_api_cors(request, handler):
     response = await handler(request)
     if request.path.startswith('/api/'):
         response.headers['Access-Control-Allow-Origin'] = '*'
-        response.headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
+        response.headers['Access-Control-Allow-Methods'] = 'GET, POST, DELETE, OPTIONS'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
     return response
 
 
@@ -88,6 +89,10 @@ async def main():
                     9093, ap_stream_callback=broadcast_ap_stream_state
                 ),
                 name='udp-telemetry-9093',
+            ),
+            asyncio.create_task(
+                periodic_location_event_recorder(stop_event),
+                name='event-location-recorder',
             ),
         ])
         if legacy_enabled:

@@ -12,8 +12,8 @@
 
         <div class="wifi-body">
           <p class="ap-stream-warning" :class="{ blocking: wifiEnableBlocked }">
-            开启 Wi-Fi 连接功能前，必须先在机器人配置中关闭 AP 热点串流。
-            <span v-if="wifiEnableBlocked">当前 AP 热点串流尚未关闭。</span>
+            开启 Wi-Fi 连接功能前，必须先在机器人配置中关闭本地配置热点。
+            <span v-if="wifiEnableBlocked">当前本地配置热点尚未关闭。</span>
           </p>
 
           <section class="status-grid">
@@ -195,8 +195,8 @@ const activeUplinkLabel = computed(() => {
   return '无可用上行'
 })
 const statusText = computed(() => {
-  if (!connected.value) return '服务器未连接'
-  if (deviceOnline.value === false) return '设备离线'
+  if (!connected.value) return '机器人未连接'
+  if (deviceOnline.value === false) return '机器人未连接'
   if (wifiStatus.value.supported === false) return '当前固件不支持 Wi-Fi 管理'
   if (statusError.value) return statusError.value
   if (wifiRequest.value.pending) {
@@ -373,5 +373,22 @@ watch(wifiRequest, (request) => {
 .uplink-control button.active { background: #007aff; color: #fff; }
 .uplink-control button:disabled { opacity: .42; cursor: not-allowed; }
 .local-note { margin: 12px 0 0; font-size: 9px; color: var(--text-tertiary); }
-@media (max-width: 640px) { .wifi-overlay { padding: 8px; } .status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .connect-form { grid-template-columns: 1fr; } .password-toggle { grid-column: 1; } }
+@media (max-width: 767px) {
+  .wifi-overlay { align-items: stretch; padding: 0; }
+  .wifi-dialog { width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .wifi-header { min-height: calc(64px + env(safe-area-inset-top)); padding: calc(14px + env(safe-area-inset-top)) 14px 10px; }
+  .wifi-body { padding: 12px 14px calc(18px + env(safe-area-inset-bottom)); }
+  .icon-button { width: 44px; height: 44px; flex: 0 0 44px; }
+  .status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .connect-form { grid-template-columns: 1fr; }
+  .password-toggle { grid-column: 1; min-height: 44px; }
+  .connect-form input[type='text'], .connect-form input[type='password'] { height: 44px; font-size: 16px; }
+  .primary-button, .secondary-button, .network-row, .uplink-control button { min-height: 44px; }
+  .ios-toggle { width: 44px; height: 44px; flex-basis: 44px; border-radius: 22px; background: transparent; }
+  .ios-toggle::before { content: ''; position: absolute; top: 11px; left: 2px; width: 40px; height: 22px; border-radius: 11px; background: #9ca3af; }
+  .ios-toggle span { top: 13px; left: 4px; }
+  .ios-toggle.active { background: transparent; }
+  .ios-toggle.active::before { background: #34c759; }
+  .ios-toggle.active span { transform: translateX(18px); }
+}
 </style>

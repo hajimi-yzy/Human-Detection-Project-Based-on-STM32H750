@@ -24,6 +24,7 @@
 /* USER CODE BEGIN Includes */
 #include "debug_uart.h"
 #include "bsp.h"
+#include "peripheral_task.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -507,13 +508,36 @@ void UART8_IRQHandler(void)
   /* USER CODE END UART8_IRQn 1 */
 }
 
+/**
+  * @brief This function handles EXTI line[15:10] interrupts.
+  */
+void EXTI15_10_IRQHandler(void)
+{
+  HAL_GPIO_EXTI_IRQHandler(SC16_IRQ_Pin);
+}
+
 /* USER CODE BEGIN 1 */
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+  if (GPIO_Pin == SC16_IRQ_Pin)
+  {
+    Peripheral_Task_NotifyFromISR();
+  }
+}
+
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
 	if(huart->Instance==DEBUG_UART)
 	{
 		Debug_UART_Callback(huart);
 	}
+  else if (huart->Instance == USART1 || huart->Instance == USART2 ||
+           huart->Instance == USART3 || huart->Instance == USART6 ||
+           huart->Instance == UART4 || huart->Instance == UART5)
+  {
+    extern void legs_Rx_Callback(UART_HandleTypeDef *huart);
+    legs_Rx_Callback(huart);
+  }
 //	if(huart->Instance==REMOTE_UART)
 //	{
 //		Remote_UART_Callback(huart);
@@ -524,7 +548,12 @@ extern void legs_Tx_Callback(UART_HandleTypeDef *huart);
 
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
 {
-  legs_Tx_Callback(huart);
+  if (huart->Instance == USART1 || huart->Instance == USART2 ||
+      huart->Instance == USART3 || huart->Instance == USART6 ||
+      huart->Instance == UART4 || huart->Instance == UART5)
+  {
+    legs_Tx_Callback(huart);
+  }
 }
 
 /* USER CODE END 1 */

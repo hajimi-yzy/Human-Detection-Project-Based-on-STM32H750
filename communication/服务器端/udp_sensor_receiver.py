@@ -18,13 +18,11 @@ TELEMETRY_DATA_STALE_SECONDS = float(os.getenv("TELEMETRY_DATA_STALE_SECONDS", "
 BW21_ADDRESS_TTL_SECONDS = 15.0
 MAX_TELEMETRY_BYTES = 4096
 CONTROL_REQUEST_ID_MAX = 64
-PS2_BUTTONS = frozenset({
-    "PAD_UP", "PAD_RIGHT", "PAD_DOWN", "PAD_LEFT",
-    "L2", "R2", "L1", "R1",
-    "TRIANGLE", "CIRCLE", "CROSS", "SQUARE",
-    "SELECT", "START",
-})
+PS2_BUTTONS = frozenset({"PAD_UP", "PAD_RIGHT", "PAD_DOWN", "PAD_LEFT"})
 PS2_BUTTON_STATES = frozenset({"down", "up"})
+UINT32_MASK = 0xFFFFFFFF
+UINT32_HALF_RANGE = 0x80000000
+MAX_CONTROL_SEQUENCE_DEVICES = 128
 AP_STREAM_STATES = {
     "unknown", "unsupported", "disabled", "starting", "enabled", "stopping", "error",
 }
@@ -163,8 +161,37 @@ _video_fps_state = {
 }
 _wifi_sta_state = _empty_wifi_sta_state()
 _last_sequence = {}
+_control_sequences = {}
 _sock = None
 _state_lock = threading.Lock()
+
+
+def _uint32_is_newer(current, previous):
+    delta = (current - previous) & UINT32_MASK
+    return 0 < delta < UINT32_HALF_RANGE
+
+
+def _next_control_sequence(device_id):
+    """Return a per-device uint32 sequence seeded from Unix time in milliseconds.
+
+    The timestamp seed prevents a normally timed server restart from starting at
+    zero behind an ESP that stayed online. Commands in the same millisecond (or
+    after a backward clock adjustment) advance from the previous value. As with
+    every int32/wrap-safe comparison, gaps of exactly or more than 2^31 are
+    ambiguous and are deliberately treated as old by the ESP.
+    """
+    timestamp_seed = (time.time_ns() // 1_000_000) & UINT32_MASK
+    with _state_lock:
+        if (device_id not in _control_sequences
+                and len(_control_sequences) >= MAX_CONTROL_SEQUENCE_DEVICES):
+            del _control_sequences[next(iter(_control_sequences))]
+        previous = _control_sequences.get(device_id)
+        if previous is None or _uint32_is_newer(timestamp_seed, previous):
+            sequence = timestamp_seed
+        else:
+            sequence = (previous + 1) & UINT32_MASK
+        _control_sequences[device_id] = sequence
+        return sequence
 
 
 def _snapshot_locked(now):
@@ -799,6 +826,7 @@ def _prepare_command_payload(cmd_dict, device_id=None, boot_id=None):
         if (not isinstance(button, str) or button not in PS2_BUTTONS
                 or not isinstance(state, str) or state not in PS2_BUTTON_STATES):
             return None
+        payload["control_seq"] = _next_control_sequence(device_id)
         payload["params"] = {"button": button, "state": state}
         return payload
     if command == "modem_4g":

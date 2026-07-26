@@ -1,7 +1,7 @@
 #include "dwt_delay_us.h"
 
 /**
- * @brief  Initializes DWT_Clock_Cycle_Count for DWT_Delay_us function ³õÊ¼»¯DWT¼ÆÊ±Æ÷
+ * @brief  Initializes DWT_Clock_Cycle_Count for DWT_Delay_us function åˆå§‹åŒ–DWTè®¡æ—¶å™¨
  * @return Error DWT counter
  *         1: clock cycle counter not started
  *         0: clock cycle counter works

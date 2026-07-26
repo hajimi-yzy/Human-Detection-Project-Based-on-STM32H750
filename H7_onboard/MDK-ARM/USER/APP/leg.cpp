@@ -6,12 +6,57 @@
 #include "bsp.h"
 
 // 全局变量
-uint8_t receive_buffer[100];
 extern uint32_t LegControl_round; // 控制回合
+
+static volatile LegLinkStatus s_leg_link_status[6];
+
+static int8_t leg_link_index(const UART_HandleTypeDef *huart)
+{
+	switch ((uint32_t)huart->Instance)
+	{
+	case (uint32_t)USART1:
+		return 0;
+	case (uint32_t)USART2:
+		return 1;
+	case (uint32_t)USART3:
+		return 2;
+	case (uint32_t)UART4:
+		return 3;
+	case (uint32_t)UART5:
+		return 4;
+	case (uint32_t)USART6:
+		return 5;
+	default:
+		return -1;
+	}
+}
+
+extern "C" void Leg_GetLinkStatus(uint8_t leg_index, LegLinkStatus *status)
+{
+	uint32_t primask;
+
+	if (leg_index >= 6U || status == 0)
+		return;
+
+	primask = __get_PRIMASK();
+	__disable_irq();
+	status->tx_attempts = s_leg_link_status[leg_index].tx_attempts;
+	status->tx_started = s_leg_link_status[leg_index].tx_started;
+	status->tx_busy = s_leg_link_status[leg_index].tx_busy;
+	status->tx_error = s_leg_link_status[leg_index].tx_error;
+	status->tx_completed = s_leg_link_status[leg_index].tx_completed;
+	status->rx_started = s_leg_link_status[leg_index].rx_started;
+	status->rx_start_error = s_leg_link_status[leg_index].rx_start_error;
+	status->rx_completed = s_leg_link_status[leg_index].rx_completed;
+	status->feedback_valid = s_leg_link_status[leg_index].feedback_valid;
+	status->feedback_invalid = s_leg_link_status[leg_index].feedback_invalid;
+	__set_PRIMASK(primask);
+}
 
 Leg::Leg(UART_HandleTypeDef *huart)
 {
 	this->huart = huart;
+	this->feedback_ready = 0U;
 	servos[0] = Servo(1);
 	servos[1] = Servo(2);
 	servos[2] = Servo(3);
@@ -73,6 +118,11 @@ void Leg::unload()
 
 void Leg::read_angle(uint32_t id)
 {
+	if (id < 1U || id > 3U)
+		return;
+	(void)this->process_feedback();
+	if (this->huart->RxState != HAL_UART_STATE_READY)
+		HAL_UART_AbortReceive(this->huart);
 	this->TX_Enable();
 	this->servos[id - 1].read_angle(this->send_buffer);
 
@@ -81,20 +131,20 @@ void Leg::read_angle(uint32_t id)
 	;																				 // 等待串口发送完成
 
 	this->RX_Enable(); // 使能接收
-	HAL_UART_Receive_IT(this->huart, receive_buffer, RECV_SERVO_POS_READ_LEN + 3);
-
-	float angle = ((float)((uint16_t)receive_buffer[5] | ((uint16_t)receive_buffer[6] << 8)) - 500) / 750 * 180;
-	this->theta.angle[id - 1] = angle;
-	this->servos[id - 1] = angle;
-	// this->servos[id - 1].set_angle(angle);
-
-	// this->TX_Enable(); // 发送完毕后使能发送
+	this->prepare_feedback_receive();
+	HAL_UART_Receive_IT(this->huart, this->get_reciv_buffer_p(),
+						RECV_SERVO_POS_READ_LEN + 3);
 }
 
 
 void Leg::move_read()
 {
+	int8_t link_index = leg_link_index(this->huart);
+	HAL_StatusTypeDef tx_status;
 	uint8_t *temp_p = this->send_buffer;
+	(void)this->process_feedback();
+	if (this->huart->RxState != HAL_UART_STATE_READY)
+		HAL_UART_AbortReceive(this->huart);
 	HAL_HalfDuplex_EnableTransmitter(this->huart);
   
 	this->servos[0].move(temp_p);
@@ -105,22 +155,100 @@ void Leg::move_read()
 	temp_p += (SERVO_MOVE_TIME_WRITE_LEN + 3);
 	this->servos[LegControl_round % 3].read_angle(temp_p); // 每三个回合读取一次角度
 	temp_p += SERVO_POS_READ_LEN + 3;
-	HAL_UART_Transmit_DMA(this->huart, this->send_buffer, temp_p - this->send_buffer);
-
-	// 处理上一次接收的数据
-	if (check_sum(reciv_buffer) != reciv_buffer[RECV_SERVO_POS_READ_LEN + 2])
+	if (link_index >= 0)
+		s_leg_link_status[link_index].tx_attempts++;
+	tx_status = HAL_UART_Transmit_DMA(
+		this->huart, this->send_buffer, temp_p - this->send_buffer);
+	if (link_index >= 0)
 	{
-		HAL_UART_AbortReceive(this->huart);
-		return; // 若校验出错则丢弃此次数据,并关闭接收(会在发送中断中重启)
+		if (tx_status == HAL_OK)
+			s_leg_link_status[link_index].tx_started++;
+		else if (tx_status == HAL_BUSY)
+			s_leg_link_status[link_index].tx_busy++;
+		else
+			s_leg_link_status[link_index].tx_error++;
 	}
-	float angle = ((((int32_t)reciv_buffer[6] << 8)|((int32_t)reciv_buffer[5])) - 500) / 750.f * 180.f;
-	this->theta.angle[reciv_buffer[2] - 1] = angle;
-	this->servos[reciv_buffer[2] - 1].set_real_angle(((int32_t)(reciv_buffer[6]) << 8)|(int32_t)(reciv_buffer[5]));
 }
 
 uint8_t *Leg::get_reciv_buffer_p()
 {
 	return (uint8_t *)reciv_buffer;
+}
+
+void Leg::prepare_feedback_receive()
+{
+	feedback_ready = 0U;
+}
+
+void Leg::record_feedback_receive_start(HAL_StatusTypeDef status)
+{
+	int8_t link_index = leg_link_index(this->huart);
+
+	if (link_index < 0)
+		return;
+	if (status == HAL_OK)
+		s_leg_link_status[link_index].rx_started++;
+	else
+		s_leg_link_status[link_index].rx_start_error++;
+}
+
+void Leg::mark_transmit_complete()
+{
+	int8_t link_index = leg_link_index(this->huart);
+
+	if (link_index >= 0)
+		s_leg_link_status[link_index].tx_completed++;
+}
+
+void Leg::mark_feedback_received()
+{
+	int8_t link_index = leg_link_index(this->huart);
+
+	feedback_ready = 1U;
+	if (link_index >= 0)
+		s_leg_link_status[link_index].rx_completed++;
+}
+
+bool Leg::process_feedback()
+{
+	uint8_t servo_id;
+	uint16_t raw_angle;
+
+	if (feedback_ready == 0U)
+		return false;
+	feedback_ready = 0U;
+
+	if (reciv_buffer[0] != 0x55U || reciv_buffer[1] != 0x55U ||
+		reciv_buffer[3] != RECV_SERVO_POS_READ_LEN ||
+		reciv_buffer[4] != SERVO_POS_READ)
+	{
+		int8_t link_index = leg_link_index(this->huart);
+		if (link_index >= 0)
+			s_leg_link_status[link_index].feedback_invalid++;
+		return false;
+	}
+
+	servo_id = reciv_buffer[2];
+	if (servo_id < 1U || servo_id > 3U ||
+		check_sum(reciv_buffer) != reciv_buffer[RECV_SERVO_POS_READ_LEN + 2])
+	{
+		int8_t link_index = leg_link_index(this->huart);
+		if (link_index >= 0)
+			s_leg_link_status[link_index].feedback_invalid++;
+		return false;
+	}
+
+	raw_angle = (uint16_t)(((uint16_t)reciv_buffer[6] << 8) |
+						   (uint16_t)reciv_buffer[5]);
+	this->theta.angle[servo_id - 1U] =
+		((float)raw_angle - 500.0f) / 750.0f * 180.0f;
+	this->servos[servo_id - 1U].set_real_angle(raw_angle);
+	{
+		int8_t link_index = leg_link_index(this->huart);
+		if (link_index >= 0)
+			s_leg_link_status[link_index].feedback_valid++;
+	}
+	return true;
 }
 
 // 使能接收
@@ -206,30 +334,3 @@ void Leg::TX_Unable()
 	}
 }
 
-void leg_uart_callback(UART_HandleTypeDef *huart)
-{
-	uint32_t leg_index;
-	switch ((uint32_t)(huart->Instance))
-	{
-	case (uint32_t)USART1:
-		leg_index = 1;
-		break;
-	case (uint32_t)USART2:
-		leg_index = 2;
-		break;
-	case (uint32_t)USART3:
-		leg_index = 3;
-		break;
-	case (uint32_t)UART4:
-		leg_index = 4;
-		break;
-	case (uint32_t)UART5:
-		leg_index = 5;
-		break;
-	case (uint32_t)USART6:
-		leg_index = 6;
-		break;
-	default:
-		break;
-	}
-}

@@ -105,8 +105,8 @@ const currentStreamText = computed(() => {
   return `${resolutionLabel(resolution)} / ${fps} FPS`
 })
 const statusText = computed(() => {
-  if (!connected.value) return '服务器未连接'
-  if (deviceOnline.value === false) return '设备离线'
+  if (!connected.value) return '机器人未连接'
+  if (deviceOnline.value === false) return '机器人未连接'
   if (videoFps.value.supported === false) return '当前固件不支持视频流设置'
   if (videoFpsRequest.value.pending) return '正在等待 ESP 应用并确认设置'
   if (localError.value) return localError.value
@@ -201,5 +201,13 @@ watch(videoFpsRequest, (request) => {
 .default-note { margin: 12px 2px; color: var(--text-tertiary); font-size: 9px; line-height: 1.5; }
 .primary-button { width: 100%; min-height: 34px; border: 1px solid #007aff; border-radius: 7px; background: #007aff; color: #fff; font-size: 10px; cursor: pointer; }
 .primary-button:disabled { opacity: .42; cursor: not-allowed; }
-@media (max-width: 600px) { .video-settings-overlay { padding: 8px; } .fps-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 767px) {
+  .video-settings-overlay { align-items: stretch; padding: 0; }
+  .video-settings-dialog { width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+  .dialog-header { min-height: calc(64px + env(safe-area-inset-top)); padding: calc(14px + env(safe-area-inset-top)) 14px 10px; }
+  .dialog-body { padding: 12px 14px calc(18px + env(safe-area-inset-bottom)); }
+  .close-button { width: 44px; height: 44px; flex: 0 0 44px; }
+  .fps-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .option-grid button, .primary-button { min-height: 44px; }
+}
 </style>

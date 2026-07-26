@@ -45,13 +45,14 @@ function onLogin({ port }) {
 
 <style>
 .splash-screen {
-  width: 100vw; height: 100vh;
+  width: 100vw; height: 100vh; height: 100dvh;
   display: flex; align-items: center; justify-content: center;
   background: #000;
 }
 .splash-img {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   object-fit: cover;
   animation: fadeIn 0.3s ease;
 }

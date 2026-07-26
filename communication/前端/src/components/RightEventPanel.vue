@@ -1,5 +1,5 @@
 <template>
-  <aside class="event-panel" :style="panelStyle">
+  <aside class="event-panel" :class="{ 'event-panel--embedded': embedded }" :style="panelStyle">
     <header class="event-header">
       <div class="flex items-center gap-1.5 min-w-0">
         <el-icon class="text-blue-500"><Bell /></el-icon>
@@ -29,13 +29,14 @@
         v-for="event in events"
         :key="event.id"
         class="event-item"
-        :class="[`event-${event.type}`, { 'event-failed': ['modem', 'wifi', 'video'].includes(event.type) && !event.success }]"
+        :class="[event.type === 'location' ? 'event-position' : `event-${event.type}`, { 'event-failed': ['modem', 'wifi', 'video'].includes(event.type) && !event.success }]"
       >
         <div class="event-title-row">
           <div class="flex items-center gap-1.5 min-w-0">
             <el-icon :class="eventIconClass(event)">
               <UserFilled v-if="event.type === 'survivor'" />
               <VideoCamera v-else-if="event.type === 'video'" />
+              <LocationFilled v-else-if="event.type === 'location'" />
               <Connection v-else-if="['modem', 'wifi'].includes(event.type)" />
               <WarningFilled v-else />
             </el-icon>
@@ -46,6 +47,10 @@
 
         <p v-if="event.type === 'gas'" class="event-message">
           当前可燃气体阈值超限，可能有危险
+        </p>
+
+        <p v-else-if="event.type === 'location'" class="event-message">
+          {{ event.message || '机器人定时位置记录' }}
         </p>
 
         <template v-else-if="['modem', 'wifi', 'video'].includes(event.type)">
@@ -114,12 +119,18 @@ import { useEventStore } from '@/composables/useEventStore'
 
 const props = defineProps({
   width: { type: Number, default: 280 },
+  embedded: { type: Boolean, default: false },
 })
 
 const { events, clearEvents } = useEventStore()
 const selectedEvent = ref(null)
 
-const panelStyle = computed(() => ({ width: `${props.width}px` }))
+const panelStyle = computed(() => (props.embedded ? {
+  position: 'relative',
+  inset: 'auto',
+  width: '100%',
+  height: '100%',
+} : { width: `${props.width}px` }))
 
 const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
@@ -134,6 +145,7 @@ const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
 function eventTitle(event) {
   if (event.type === 'survivor') return '发现疑似幸存者'
   if (event.type === 'gas') return '可燃气体超限'
+  if (event.type === 'location') return '机器人位置记录'
   if (event.type === 'wifi') return event.success ? 'Wi-Fi 操作已生效' : 'Wi-Fi 操作未生效'
   if (event.type === 'video') return event.success ? '视频流设置已生效' : '视频流设置未生效'
   return event.success ? '4G 操作已生效' : '4G 操作未生效'
@@ -141,6 +153,7 @@ function eventTitle(event) {
 
 function eventIconClass(event) {
   if (event.type === 'survivor') return 'text-blue-500'
+  if (event.type === 'location') return 'text-green-500'
   if (['modem', 'wifi', 'video'].includes(event.type) && event.success) return 'text-green-500'
   return 'text-red-500'
 }
@@ -167,10 +180,11 @@ async function confirmClear() {
         cancelButtonText: '取消',
         type: 'warning',
         confirmButtonClass: 'el-button--danger',
+        modalClass: 'event-clear-confirm-overlay',
       },
     )
     selectedEvent.value = null
-    clearEvents()
+    await clearEvents()
   } catch {
     // Cancel keeps the journal unchanged.
   }
@@ -198,6 +212,19 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   border-left: 1px solid var(--glass-border);
+}
+.event-panel--embedded {
+  z-index: 1;
+  min-height: 0;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0,0,0,.12);
+}
+.event-panel--embedded .event-header { min-height: 54px; }
+.event-panel--embedded .icon-button {
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
 }
 .event-header {
   min-height: 47px;
@@ -270,6 +297,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .event-modem::before { background: #34c759; }
 .event-wifi::before { background: #34c759; }
 .event-video::before { background: #34c759; }
+.event-position::before { background: #007aff; }
 .event-modem.event-failed::before,
 .event-wifi.event-failed::before,
 .event-video.event-failed::before { background: #ff3b30; }
@@ -354,13 +382,16 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .image-overlay {
   position: fixed;
   inset: 0;
-  z-index: 10000;
+  z-index: 10030;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 36px;
   background: rgba(0, 0, 0, 0.72);
   backdrop-filter: blur(4px);
+}
+:global(.event-clear-confirm-overlay) {
+  z-index: 10030 !important;
 }
 .image-dialog {
   position: relative;
@@ -416,6 +447,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
     text-align: left;
   }
   .event-item { padding: 8px; }
+  .event-panel--embedded .event-item { padding: 12px; }
+  .event-panel--embedded .snapshot-button { max-height: 56dvh; }
+  .image-overlay { padding: max(12px, env(safe-area-inset-top)) 10px max(12px, env(safe-area-inset-bottom)); }
+  .image-dialog { max-width: 100%; max-height: 94dvh; }
+  .image-dialog img { max-height: calc(94dvh - 70px); }
+  .image-close { width: 44px; height: 44px; }
   .image-caption {
     align-items: flex-start;
     flex-direction: column;

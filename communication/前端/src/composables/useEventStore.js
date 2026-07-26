@@ -1,17 +1,37 @@
-/** In-memory alarm event journal, deduplicated by verified telemetry frame. */
+/** Durable event journal shared by every page and browser session. */
 import { ref, watch } from 'vue'
-import { fetchTelemetryLatest, fetchVideoSnapshot } from '@/api'
+import {
+  deleteEvents,
+  fetchEvents,
+  fetchLocationLatest,
+  fetchTelemetryLatest,
+  fetchVideoSnapshot,
+  saveEvent,
+} from '@/api'
 import { useSensorStore } from '@/composables/useSensorStore'
 import { useGpsStore } from '@/composables/useGpsStore'
+import { createCooldownGate } from '@/composables/cooldownGate'
+import {
+  cellEventLocation,
+  gpsEventLocation,
+  normalizeEventLocation,
+} from '@/composables/eventLocation'
 
 const MAX_EVENTS = 200
 const MAX_PROCESSED_FRAMES = 512
+const SYNC_INTERVAL_MS = 5000
+const SURVIVOR_EVENT_INTERVAL_MS = 10_000
 
 const events = ref([])
 const processedFrames = new Set()
 const processedFrameOrder = []
+const pendingEvents = new Map()
+const flushingEvents = new Set()
+const survivorEventGate = createCooldownGate(SURVIVOR_EVENT_INTERVAL_MS)
 
 let started = false
+let syncTimer = null
+let syncRunning = false
 let activeBootId = null
 let lastReceivedAt = 0
 let personLatched = false
@@ -36,9 +56,7 @@ function sameFrame(sensor, gps) {
 }
 
 function validLocation(gps) {
-  if (!gps || gps.online !== true) return null
-  if (!Number.isFinite(gps.lat) || !Number.isFinite(gps.lng)) return null
-  return { lat: gps.lat, lng: gps.lng }
+  return gpsEventLocation(gps)
 }
 
 function normalizeGasAlarm(value) {
@@ -57,7 +75,7 @@ function rememberFrame(key) {
 }
 
 function revokeSnapshot(event) {
-  if (event?.snapshotUrl) URL.revokeObjectURL(event.snapshotUrl)
+  if (event?.snapshotUrl?.startsWith('blob:')) URL.revokeObjectURL(event.snapshotUrl)
 }
 
 function trimEvents() {
@@ -66,17 +84,102 @@ function trimEvents() {
   removed.forEach(revokeSnapshot)
 }
 
-function updateEvent(id, patch) {
+function serializableEvent(event) {
+  const { snapshotUrl, ...payload } = event
+  return payload
+}
+
+function hydrateEvent(raw, local = null) {
+  const snapshotData = typeof raw?.snapshotData === 'string' ? raw.snapshotData : null
+  return {
+    ...raw,
+    location: normalizeEventLocation(raw?.location),
+    snapshotData,
+    snapshotUrl: snapshotData || local?.snapshotUrl || null,
+    snapshotStatus: snapshotData ? 'ready' : (raw?.snapshotStatus || 'none'),
+  }
+}
+
+function mergeRemoteEvents(remoteEvents) {
+  if (!Array.isArray(remoteEvents)) return
+  const localById = new Map(events.value.map((event) => [event.id, event]))
+  const remoteIds = new Set()
+  const merged = remoteEvents.map((raw) => {
+    remoteIds.add(raw.id)
+    return hydrateEvent(raw, localById.get(raw.id))
+  })
+  for (const [id, pending] of pendingEvents) {
+    if (!remoteIds.has(id)) merged.push(hydrateEvent(pending, localById.get(id)))
+  }
+  merged.sort((left, right) => (right.timestamp || 0) - (left.timestamp || 0))
+  const nextIds = new Set(merged.map((event) => event.id))
+  events.value.forEach((event) => {
+    if (!nextIds.has(event.id)) revokeSnapshot(event)
+  })
+  events.value = merged.slice(0, MAX_EVENTS)
+}
+
+function mergeSavedEvent(saved, previousId) {
+  const previous = events.value.find((event) => event.id === previousId)
+  const hydrated = hydrateEvent(saved, previous)
+  events.value = events.value.filter((event) => event.id !== previousId && event.id !== saved.id)
+  events.value.unshift(hydrated)
+  events.value.sort((left, right) => (right.timestamp || 0) - (left.timestamp || 0))
+  trimEvents()
+}
+
+async function flushPendingEvent(id) {
+  if (flushingEvents.has(id)) return
+  flushingEvents.add(id)
+  try {
+    while (pendingEvents.has(id)) {
+      const pending = pendingEvents.get(id)
+      const response = await saveEvent(pending)
+      const saved = response?.data
+      if (pendingEvents.get(id) === pending) pendingEvents.delete(id)
+      if (saved?.id) mergeSavedEvent(saved, id)
+    }
+  } catch {
+    // Keep it pending; the next synchronization cycle retries the write.
+  } finally {
+    flushingEvents.delete(id)
+  }
+}
+
+function persistEvent(event) {
+  const payload = serializableEvent(event)
+  pendingEvents.set(event.id, payload)
+  void flushPendingEvent(event.id)
+}
+
+async function syncEvents() {
+  if (syncRunning) return
+  syncRunning = true
+  try {
+    const response = await fetchEvents(MAX_EVENTS)
+    mergeRemoteEvents(response?.data?.events)
+    for (const id of [...pendingEvents.keys()]) {
+      await flushPendingEvent(id)
+    }
+  } catch {
+    // Existing local records remain usable while the server is unavailable.
+  } finally {
+    syncRunning = false
+  }
+}
+
+function updateEvent(id, patch, persist = false) {
   const target = events.value.find((event) => event.id === id)
   if (!target) return false
   Object.assign(target, patch)
+  if (persist) persistEvent(target)
   return true
 }
 
-async function resolveExactLocation(id, sensorPoint, currentGps) {
+async function resolveEventLocation(id, type, sensorPoint, currentGps) {
   const current = sameFrame(sensorPoint, currentGps) ? validLocation(currentGps) : null
   if (current) {
-    updateEvent(id, { location: current })
+    updateEvent(id, { location: current }, true)
     return
   }
 
@@ -86,27 +189,47 @@ async function resolveExactLocation(id, sensorPoint, currentGps) {
     const latestGps = response?.data?.gps
     if (sameFrame(sensorPoint, latestSensor) && sameFrame(sensorPoint, latestGps)) {
       const location = validLocation(latestGps)
-      if (location) updateEvent(id, { location })
+      if (location) updateEvent(id, { location }, true)
     }
   } catch {
     // A missing exact GPS sample is recorded as NA; stale coordinates are never used.
   }
+
+  if (type !== 'survivor') return
+  try {
+    const response = await fetchLocationLatest(true)
+    const location = cellEventLocation(response)
+    if (location) updateEvent(id, { location }, true)
+  } catch {
+    // Keep the survivor event even when cell geolocation is unavailable.
+  }
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
 }
 
 async function attachSnapshot(id) {
   try {
     const snapshot = await fetchVideoSnapshot()
     const snapshotUrl = URL.createObjectURL(snapshot.blob)
+    const snapshotData = await blobToDataUrl(snapshot.blob)
     if (!updateEvent(id, {
       snapshotUrl,
+      snapshotData,
       snapshotStatus: 'ready',
       frameId: snapshot.frameId,
       frameSequence: snapshot.frameSequence,
-    })) {
+    }, true)) {
       URL.revokeObjectURL(snapshotUrl)
     }
   } catch {
-    updateEvent(id, { snapshotStatus: 'error' })
+    updateEvent(id, { snapshotStatus: 'error' }, true)
   }
 }
 
@@ -121,11 +244,13 @@ function addEvent(type, point, currentGps) {
     deviceId: point.device_id ?? null,
     bootId: point.boot_id ?? null,
     sequence: point.seq ?? null,
+    dedupeKey: `telemetry:${point.device_id ?? 'unknown'}:${point.boot_id ?? 'unknown'}:${point.seq ?? 'unknown'}:${type}`,
     location: sameFrame(point, currentGps) ? validLocation(currentGps) : null,
     gas: type === 'gas' ? {
       concentration: point.gas?.concentration ?? null,
       unit: point.gas?.unit ?? null,
     } : null,
+    snapshotData: null,
     snapshotUrl: null,
     snapshotStatus: type === 'survivor' ? 'loading' : 'none',
     frameId: null,
@@ -134,8 +259,9 @@ function addEvent(type, point, currentGps) {
 
   events.value.unshift(event)
   trimEvents()
+  persistEvent(event)
 
-  if (!event.location) void resolveExactLocation(event.id, point, currentGps)
+  if (!event.location) void resolveEventLocation(event.id, type, point, currentGps)
   if (type === 'survivor') void attachSnapshot(event.id)
 }
 
@@ -159,16 +285,15 @@ function processTelemetry(point, currentGps) {
   const personDetected = point.person_detected
 
   if (gasAlarm === false) gasLatched = false
-  if ((personDetected === 0 || personDetected === false)) personLatched = false
+  if (personDetected === 0 || personDetected === false) personLatched = false
 
-  // Keep separate records. Adding the survivor second leaves it first in the list.
   if (gasAlarm === true && !gasLatched) {
     gasLatched = true
     addEvent('gas', point, currentGps)
   }
   if ((personDetected === 1 || personDetected === true) && !personLatched) {
     personLatched = true
-    addEvent('survivor', point, currentGps)
+    if (survivorEventGate.tryAccept()) addEvent('survivor', point, currentGps)
   }
 }
 
@@ -178,74 +303,79 @@ function start() {
   const sensorStore = useSensorStore()
   const gpsStore = useGpsStore()
   watch(sensorStore.data, (point) => processTelemetry(point, gpsStore.data.value), { immediate: true })
+  void syncEvents()
+  syncTimer = window.setInterval(syncEvents, SYNC_INTERVAL_MS)
 }
 
-function clearEvents() {
+async function clearEvents() {
   events.value.forEach(revokeSnapshot)
   events.value = []
+  pendingEvents.clear()
+  flushingEvents.clear()
+  try {
+    await deleteEvents()
+  } catch {
+    void syncEvents()
+    throw new Error('事件记录清空失败')
+  }
+}
+
+function recordOperationEvent(type, { operation, success, message, location = null }) {
+  const event = {
+    id: makeEventId(),
+    type,
+    timestamp: Date.now(),
+    success: success === true,
+    operation,
+    message,
+    location: normalizeEventLocation(location),
+    gas: null,
+    dedupeKey: null,
+    snapshotData: null,
+    snapshotUrl: null,
+    snapshotStatus: 'none',
+    frameId: null,
+    frameSequence: null,
+  }
+  events.value.unshift(event)
+  trimEvents()
+  persistEvent(event)
+  return event.id
 }
 
 function recordModemEvent({ operation, success, message, location = null }) {
-  const event = {
-    id: makeEventId(),
-    type: 'modem',
-    timestamp: Date.now(),
-    success: success === true,
+  return recordOperationEvent('modem', {
     operation: operation || '4G 操作',
+    success,
     message: message || (success ? '设置已生效' : '设置未生效'),
-    location: validLocation({ online: true, ...location }),
-    gas: null,
-    snapshotUrl: null,
-    snapshotStatus: 'none',
-    frameId: null,
-    frameSequence: null,
-  }
-  events.value.unshift(event)
-  trimEvents()
-  return event.id
+    location,
+  })
 }
 
 function recordWifiEvent({ operation, success, message }) {
-  const event = {
-    id: makeEventId(),
-    type: 'wifi',
-    timestamp: Date.now(),
-    success: success === true,
+  return recordOperationEvent('wifi', {
     operation: operation || 'Wi-Fi 操作',
+    success,
     message: message || (success ? '设置已生效' : '设置未生效'),
-    location: null,
-    gas: null,
-    snapshotUrl: null,
-    snapshotStatus: 'none',
-    frameId: null,
-    frameSequence: null,
-  }
-  events.value.unshift(event)
-  trimEvents()
-  return event.id
+  })
 }
 
 function recordVideoEvent({ operation, success, message }) {
-  const event = {
-    id: makeEventId(),
-    type: 'video',
-    timestamp: Date.now(),
-    success: success === true,
+  return recordOperationEvent('video', {
     operation: operation || '视频流设置',
+    success,
     message: message || (success ? '设置已生效' : '设置未生效'),
-    location: null,
-    gas: null,
-    snapshotUrl: null,
-    snapshotStatus: 'none',
-    frameId: null,
-    frameSequence: null,
-  }
-  events.value.unshift(event)
-  trimEvents()
-  return event.id
+  })
 }
 
 export function useEventStore() {
   start()
-  return { events, clearEvents, recordModemEvent, recordWifiEvent, recordVideoEvent }
+  return {
+    events,
+    clearEvents,
+    recordModemEvent,
+    recordWifiEvent,
+    recordVideoEvent,
+    syncEvents,
+  }
 }

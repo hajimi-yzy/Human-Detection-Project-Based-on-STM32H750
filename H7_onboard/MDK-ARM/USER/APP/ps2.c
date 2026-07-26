@@ -1,5 +1,6 @@
 #include "ps2.h"
 #include "dwt_delay_us.h"
+#include <string.h>
 
 #define delay_us DWT_Delay_us
 #define DELAY_BYTE DWT_Delay_us(20); 
@@ -7,11 +8,11 @@
 
 PS2_u ps2_u,ps2_u_last,ps2_u_ret;
 
-u8 Comd[2] = {0x01, 0x42}; // ¿ªÊ¼ÃüÁî¡£ÇëÇóÊı¾İ
+u8 Comd[2] = {0x01, 0x42}; // å¼€å§‹å‘½ä»¤ã€‚è¯·æ±‚æ•°æ®
 
 
 
-// ÏòÊÖ±ú·¢ËÍÃüÁî
+// å‘æ‰‹æŸ„å‘é€å‘½ä»¤
 uint8_t PS2_Cmd(u8 CMD)
 {
 	volatile u16 ref = 0x01;
@@ -20,12 +21,12 @@ uint8_t PS2_Cmd(u8 CMD)
 	{
 		if (ref & CMD)
 		{
-			CMD_H; // Êä³öÒ»Î»¿ØÖÆÎ»
+			CMD_H; // è¾“å‡ºä¸€ä½æ§åˆ¶ä½
 		}
 		else
 			CMD_L;
 
-//		CLK_H; // Ê±ÖÓÀ­¸ß
+//		CLK_H; // æ—¶é’Ÿæ‹‰é«˜
 //		DELAY_TIME;
 //		CLK_L;
 //		DELAY_TIME;
@@ -42,14 +43,14 @@ uint8_t PS2_Cmd(u8 CMD)
 	DELAY_BYTE;
 	return data;
 }
-// ÅĞ¶ÏÊÇ·ñÎªºìµÆÄ£Ê½,0x41=Ä£ÄâÂÌµÆ£¬0x73=Ä£ÄâºìµÆ
-// ·µ»ØÖµ£»0£¬ºìµÆÄ£Ê½
-//		  ÆäËû£¬ÆäËûÄ£Ê½
+// åˆ¤æ–­æ˜¯å¦ä¸ºçº¢ç¯æ¨¡å¼,0x41=æ¨¡æ‹Ÿç»¿ç¯ï¼Œ0x73=æ¨¡æ‹Ÿçº¢ç¯
+// è¿”å›å€¼ï¼›0ï¼Œçº¢ç¯æ¨¡å¼
+//		  å…¶ä»–ï¼Œå…¶ä»–æ¨¡å¼
 u8 PS2_RedLight(void)
 {
 	CS_L;
-	PS2_Cmd(Comd[0]); // ¿ªÊ¼ÃüÁî
-	PS2_Cmd(Comd[1]); // ÇëÇóÊı¾İ
+	PS2_Cmd(Comd[0]); // å¼€å§‹å‘½ä»¤
+	PS2_Cmd(Comd[1]); // è¯·æ±‚æ•°æ®
 	CS_H;
 	if (ps2_u.data_arr[1] == 0X73)
 		return 0;
@@ -75,43 +76,52 @@ uint8_t read_byte()
 	return byte;
 }
 
-// ¶ÁÈ¡ÊÖ±úÊı¾İ
-void PS2_ReadData(void)
+// è¯»å–æ‰‹æŸ„æ•°æ®
+uint8_t PS2_ReadData(void)
 {
 	volatile u8 index = 0;
 	uint8_t attack;
 	CS_L;
-	PS2_Cmd(Comd[0]); // ¿ªÊ¼ÃüÁî
-	PS2_Cmd(Comd[1]); // ÇëÇóÊı¾İ
+	PS2_Cmd(Comd[0]); // å¼€å§‹å‘½ä»¤
+	PS2_Cmd(Comd[1]); // è¯·æ±‚æ•°æ®
 	attack = read_byte();
-	if(attack!=0x5A) //Êı¾İ´íÎó
-		return;
-	for (index = 0; index < 6; index++) // ¿ªÊ¼½ÓÊÜÊı¾İ
+	if(attack!=0x5A) //æ•°æ®é”™è¯¯
+	{
+		CS_H;
+		return 0U;
+	}
+	for (index = 0; index < 6; index++) // å¼€å§‹æ¥å—æ•°æ®
 	{
 		ps2_u.data_arr[index] = read_byte();
 	}
 	CS_H;
-	ps2_u.data_arr[0] = ~ps2_u.data_arr[0]; // Ô´Êı¾İ0ÊÇ°´ÏÂ£¬ÕâÀïÈ¡¸ö·´
+	ps2_u.data_arr[0] = ~ps2_u.data_arr[0]; // æºæ•°æ®0æ˜¯æŒ‰ä¸‹ï¼Œè¿™é‡Œå–ä¸ªå
 	ps2_u.data_arr[1] = ~ps2_u.data_arr[1];
-	for (index = 2; index < 6; index++) // Êı¾İ´¦Àí
+	for (index = 2; index < 6; index++) // æ•°æ®å¤„ç†
 	{
 		ps2_u.data_arr[index] = (uint8_t)ps2_u.data_arr[index] - 128;
 	}
 	ps2_u.data_s.LY = ps2_u.data_s.LY == -128 ? 127 : (-ps2_u.data_s.LY - 1);
 	ps2_u.data_s.RY = ps2_u.data_s.RY == -128 ? 127 : (-ps2_u.data_s.RY - 1);
 
-	// ËÀÇø´¦Àí
+	// æ­»åŒºå¤„ç†
 	ps2_u.data_s.RX = (ps2_u.data_s.RX < 3 && ps2_u.data_s.RX > -3) ? 0 : ps2_u.data_s.RX;
 	ps2_u.data_s.RY = (ps2_u.data_s.RY < 3 && ps2_u.data_s.RY > -3) ? 0 : ps2_u.data_s.RY;
 	ps2_u.data_s.LX = (ps2_u.data_s.LX < 3 && ps2_u.data_s.LX > -3) ? 0 : ps2_u.data_s.LX;
 	ps2_u.data_s.LY = (ps2_u.data_s.LY < 3 && ps2_u.data_s.LY > -3) ? 0 : ps2_u.data_s.LY;
 
-	//Êı¾İ¼ìÑé
-	ps2_u_ret.bt.thumb = ps2_u.bt.thumb; //Ò¡¸Ë²»ÈİÒ×³ö´íÒò´ËÖ±½Ó»Ø´«²»¼ìÑé
+	//æ•°æ®æ£€éªŒ
+	ps2_u_ret.bt.thumb = ps2_u.bt.thumb; //æ‘‡æ†ä¸å®¹æ˜“å‡ºé”™å› æ­¤ç›´æ¥å›ä¼ ä¸æ£€éªŒ
 	if(ps2_u.bt.button==ps2_u_last.bt.button)
-		ps2_u_ret.bt.button =  ps2_u.bt.button; //°´Å¥¼ìÑéÎŞÎóºó»Ø´«Êı¾İ
+		ps2_u_ret.bt.button =  ps2_u.bt.button; //æŒ‰é’®æ£€éªŒæ— è¯¯åå›ä¼ æ•°æ®
 		
 	ps2_u_last = ps2_u;
+	return 1U;
+}
+
+void PS2_ClearInput(void)
+{
+	memset(&ps2_u_ret, 0, sizeof(ps2_u_ret));
 }
 
 // short poll
@@ -127,7 +137,7 @@ void PS2_ShortPoll(void)
 	CS_H;
 	delay_us(16);
 }
-// ½øÈëÅäÖÃ
+// è¿›å…¥é…ç½®
 void PS2_EnterConfing(void)
 {
 	CS_L;
@@ -144,16 +154,15 @@ void PS2_EnterConfing(void)
 	CS_H;
 	delay_us(16);
 }
-// ·¢ËÍÄ£Ê½ÉèÖÃ
+// å‘é€æ¨¡å¼è®¾ç½®
 void PS2_TurnOnAnalogMode(void)
 {
 	CS_L;
 	PS2_Cmd(0x01);
 	PS2_Cmd(0x44);
 	PS2_Cmd(0X00);
-	PS2_Cmd(0x01); // analog=0x01;DATA_Igital=0x00  Èí¼şÉèÖÃ·¢ËÍÄ£Ê½
-	PS2_Cmd(0x03); // Ox03Ëø´æÉèÖÃ£¬¼´²»¿ÉÍ¨¹ı°´¼ü¡°MODE¡±ÉèÖÃÄ£Ê½¡£
-				   // 0xEE²»Ëø´æÈí¼şÉèÖÃ£¬¿ÉÍ¨¹ı°´¼ü¡°MODE¡±ÉèÖÃÄ£Ê½¡£
+	PS2_Cmd(0x01); // analog=0x01;DATA_Igital=0x00  è½¯ä»¶è®¾ç½®å‘é€æ¨¡å¼
+	PS2_Cmd(0x03); // é”å®šæ¨¡æ‹Ÿæ¨¡å¼ï¼Œé˜²æ­¢ MODE é”®å…³é—­æ‘‡æ†æ•°æ®ã€‚
 	PS2_Cmd(0X00);
 	PS2_Cmd(0X00);
 	PS2_Cmd(0X00);
@@ -162,7 +171,7 @@ void PS2_TurnOnAnalogMode(void)
 	delay_us(16);
 }
 
-// Íê³É²¢±£´æÅäÖÃ
+// å®Œæˆå¹¶ä¿å­˜é…ç½®
 void PS2_ExitConfing(void)
 {
 	CS_L;
@@ -180,16 +189,16 @@ void PS2_ExitConfing(void)
 	delay_us(16);
 }
 
-// ÊÖ±úÅäÖÃ³õÊ¼»¯
+// æ‰‹æŸ„é…ç½®åˆå§‹åŒ–
 void PS2_SetInit(void)
 {
 	PS2_ShortPoll();
 	PS2_ShortPoll();
 	PS2_ShortPoll();
-	PS2_EnterConfing();		// ½øÈëÅäÖÃÄ£Ê½
-	PS2_TurnOnAnalogMode(); // ¡°ºìÂÌµÆ¡±ÅäÖÃÄ£Ê½£¬²¢Ñ¡ÔñÊÇ·ñ±£´æ
-	// PS2_VibrationMode();	//¿ªÆôÕğ¶¯Ä£Ê½
-	PS2_ExitConfing(); // Íê³É²¢±£´æÅäÖÃ
+	PS2_EnterConfing();		// è¿›å…¥é…ç½®æ¨¡å¼
+	PS2_TurnOnAnalogMode(); // â€œçº¢ç»¿ç¯â€é…ç½®æ¨¡å¼ï¼Œå¹¶é€‰æ‹©æ˜¯å¦ä¿å­˜
+	// PS2_VibrationMode();	//å¼€å¯éœ‡åŠ¨æ¨¡å¼
+	PS2_ExitConfing(); // å®Œæˆå¹¶ä¿å­˜é…ç½®
 }
 
 ps2_t ps2_getvalue(void)

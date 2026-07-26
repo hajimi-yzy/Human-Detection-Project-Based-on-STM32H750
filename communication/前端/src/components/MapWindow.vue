@@ -7,6 +7,7 @@
     :dragging="dragState.dragging"
     :draggable="draggable"
     :resizable="resizable"
+    :embedded="embedded"
     @close="$emit('close')"
     @minimize="$emit('minimize')"
     @dragStart="handleDragStart"
@@ -75,6 +76,7 @@ const props = defineProps({
   initialH: { type: Number, default: 500 },
   draggable: { type: Boolean, default: true },
   resizable: { type: Boolean, default: true },
+  embedded: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['close', 'minimize', 'drag-end', 'resize-end'])
@@ -86,10 +88,19 @@ const { state: dragState, x, y, onPointerDown, setPosition } = useDraggable(prop
 function handleDragStart(e) { if (props.draggable) onPointerDown(e) }
 const { w, h, resizeHandlers, setSize } = useResizable(360, 280, props.initialW, props.initialH, onResizeEnd, dragState)
 
-defineExpose({ setPosition, setSize, x, y, w, h })
+function invalidateSize() {
+  requestAnimationFrame(() => map?.invalidateSize())
+}
+
+defineExpose({ setPosition, setSize, invalidateSize, x, y, w, h })
 
 const { online: gpsOnline, position } = useGpsStore()
-const { deviceOnline } = useControlChannel()
+const {
+  deviceOnline,
+  modem4g,
+  modemRequest,
+  requestModem4g,
+} = useControlChannel()
 const cellEnabled = ref(false)
 const cellLocating = ref(false)
 const cellLocation = ref(null)
@@ -97,6 +108,19 @@ const cellError = ref('')
 const validation = ref(null)
 let cellRefreshTimer = null
 let cellRefreshGeneration = 0
+let lastCellQueryAt = 0
+
+const cellErrorMessages = {
+  cell_geolocation_unreachable: '定位服务暂时不可达',
+  cell_geolocation_not_configured: '定位服务未配置',
+  cell_geolocation_quota_exhausted: '定位服务额度不足',
+  cell_geolocation_auth_failed: '定位服务认证失败',
+  cell_geolocation_no_match: '当前小区暂无定位结果',
+  cell_geolocation_lookup_failed: '定位服务查询失败',
+  serving_cell_unavailable: '等待服务小区 ID',
+  invalid_serving_cell_identity: '服务小区信息不完整',
+  device_offline: '机器人未连接',
+}
 
 const liveGpsPosition = computed(() => {
   const point = position.value
@@ -127,7 +151,16 @@ const sourceText = computed(() => {
 })
 const validationText = computed(() => {
   if (cellLocating.value) return '正在获取基站位置…'
-  if (cellError.value) return `基站定位失败：${cellError.value}`
+  if (cellLocation.value?.stale) {
+    const ageSeconds = Number(cellLocation.value.stale_age_seconds)
+    const ageText = Number.isFinite(ageSeconds)
+      ? `（约 ${Math.max(1, Math.round(ageSeconds / 60))} 分钟前）`
+      : ''
+    return `定位服务暂不可达，显示上次基站结果${ageText}`
+  }
+  if (cellError.value) {
+    return `基站定位失败：${cellErrorMessages[cellError.value] || cellError.value}`
+  }
   if (!cellLocation.value) return '尚无基站定位结果'
   if (!liveGpsPosition.value) return `基站精度半径约 ${formatAccuracy(cellLocation.value.accuracy)}`
   if (!validation.value) return 'GPS 为主，等待基站校验'
@@ -162,8 +195,31 @@ function clearCellRefreshTimer() {
   cellRefreshTimer = null
 }
 
+function hasServingCell() {
+  return Array.isArray(modem4g.value?.cells)
+    && modem4g.value.cells.some((cell) => cell?.serving === true && cell?.cell_id)
+}
+
+function ensureServingCell() {
+  if (hasServingCell()) return true
+  const now = Date.now()
+  if (!modemRequest.value.pending && now - lastCellQueryAt >= 30000) {
+    const requestId = requestModem4g(
+      { action: 'query' },
+      '获取基站定位服务小区',
+      false,
+    )
+    if (requestId) lastCellQueryAt = now
+  }
+  cellError.value = modemRequest.value.pending
+    ? (modemRequest.value.action === 'query' ? '正在获取服务小区信息' : '等待 4G 管理操作完成')
+    : '等待服务小区 ID'
+  return false
+}
+
 async function refreshCellLocation() {
   if (!cellEnabled.value || deviceOnline.value !== true || cellLocating.value) return
+  if (!ensureServingCell()) return
   const generation = cellRefreshGeneration
   cellLocating.value = true
   try {
@@ -211,6 +267,9 @@ let pathLine = []
 let pathPolyline = null
 let resizeObserver = null
 let robotIcon = null
+let primaryTiles = null
+let fallbackTiles = null
+let primaryTileErrors = 0
 
 onMounted(async () => {
   await nextTick()
@@ -219,9 +278,31 @@ onMounted(async () => {
     center: cfg.MAP_CENTER,
     zoom: cfg.MAP_ZOOM,
     zoomControl: true,
-    attributionControl: false,
+    attributionControl: true,
   })
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', { maxZoom: 19 }).addTo(map)
+  primaryTiles = L.tileLayer(
+    cfg.MAP_TILE_URL,
+    {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors',
+      className: 'standard-map-tiles',
+    },
+  )
+  fallbackTiles = L.tileLayer(
+    'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+    {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors, Tiles style by HOT',
+      className: 'standard-map-tiles',
+    },
+  )
+  primaryTiles.on('tileerror', () => {
+    primaryTileErrors += 1
+    if (primaryTileErrors < 3 || !map?.hasLayer(primaryTiles)) return
+    map.removeLayer(primaryTiles)
+    fallbackTiles.addTo(map)
+  })
+  primaryTiles.addTo(map)
   pathPolyline = L.polyline([], { color: '#007aff', weight: 3, opacity: 0.6 }).addTo(map)
   resizeObserver = new ResizeObserver(() => map?.invalidateSize())
   resizeObserver.observe(mapContainer.value)
@@ -252,6 +333,17 @@ watch(deviceOnline, (online) => {
   validation.value = null
   cellError.value = ''
 })
+
+watch(
+  () => modem4g.value.cells,
+  () => {
+    if (cellEnabled.value && deviceOnline.value === true && hasServingCell()) {
+      cellError.value = ''
+      void refreshCellLocation()
+    }
+  },
+  { deep: true },
+)
 
 function removeLocation() {
   marker?.remove()
@@ -302,4 +394,16 @@ function updateMarker(point) {
 .ios-toggle.active span { transform: translateX(16px); }
 .location-detail, .location-values { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; color: var(--text-tertiary); font-size: 10px; }
 .location-detail { min-height: 18px; }
+:deep(.standard-map-tiles) { filter: none !important; opacity: 1 !important; }
+@media (max-width: 1023px) {
+  .location-toolbar { min-height: 44px; }
+  .ios-toggle { width: 44px; height: 44px; flex-basis: 44px; border-radius: 22px; background: transparent; }
+  .ios-toggle::before { content: ''; position: absolute; top: 12px; left: 4px; width: 36px; height: 20px; border-radius: 10px; background: #9ca3af; }
+  .ios-toggle span { top: 14px; left: 6px; }
+  .ios-toggle.active { background: transparent; }
+  .ios-toggle.active::before { background: #34c759; }
+  .ios-toggle.active span { transform: translateX(16px); }
+  .location-detail, .location-values { font-size: 11px; }
+  :deep(.leaflet-touch .leaflet-bar a) { width: 44px; height: 44px; line-height: 44px; }
+}
 </style>
