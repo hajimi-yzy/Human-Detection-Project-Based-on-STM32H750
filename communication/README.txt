@@ -5,6 +5,7 @@
 目录结构:
   服务器端/         Python 后端 (aiohttp + WebSocket + UDP)
   前端/             Vue3 前端 (需要 npm install && npm run build)
+  安卓APP/          智巡精灵 Vue3 + Capacitor Android 客户端
   固件/             BW21 嵌入式固件
 
 ============================================================
