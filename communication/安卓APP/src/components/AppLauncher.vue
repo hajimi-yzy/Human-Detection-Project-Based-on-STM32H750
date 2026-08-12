@@ -95,7 +95,7 @@
       </section>
 
       <footer>
-        <span>智巡精灵 App 1.2.4</span>
+        <span>智巡精灵 App 1.2.9</span>
         <b>·</b>
         <span>蜘蛛001</span>
       </footer>

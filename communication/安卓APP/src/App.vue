@@ -228,8 +228,8 @@ function returnToLauncher() {
     activateStage('login')
     return
   }
-  closeAllWs()
   activateStage('launcher')
+  closeAllWs()
 }
 
 function requestLogout() {
@@ -241,6 +241,7 @@ function confirmLogout() {
   logoutConfirmVisible.value = false
   releaseRobotControls()
   closeAllWs()
+  window.dispatchEvent(new CustomEvent('robot-location-reset'))
   clearStoredSession()
   authSession.value = null
   offlineSession.value = false
@@ -255,6 +256,7 @@ function handleAuthExpired() {
   if (!authSession.value) return
   releaseRobotControls()
   closeAllWs()
+  window.dispatchEvent(new CustomEvent('robot-location-reset'))
   clearStoredSession()
   authSession.value = null
   offlineSession.value = false

@@ -5,7 +5,7 @@
  * 打包部署时使用 production，本地调试使用 development
  */
 
-const ENV = 'production'; // Private deployment build
+const ENV = 'production'
 
 function trimTrailingSlash(value) {
   return String(value || '').replace(/\/+$/, '')
@@ -38,7 +38,9 @@ const PRODUCTION = {
   WIFI_MANAGER_BASE: 'http://192.168.4.1:8081/api/wifi',
 
   // 地图瓦片服务
-  MAP_TILE_URL: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  // HOT 已在当前 4G 环境实测可达；标准 OSM 保留为超时后的备用。
+  MAP_TILE_URL: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+  MAP_TILE_FALLBACK_URL: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   MAP_CENTER: [39.9042, 116.4074],
   MAP_ZOOM: 15,
   SENSOR_INTERVAL: 1000,
@@ -58,7 +60,8 @@ const DEVELOPMENT = {
   WS_VIDEO: `${CLOUD_WS_ORIGIN}/ws/video`,
   API_BASE: `${CLOUD_HTTP_ORIGIN}/api`,
   WIFI_MANAGER_BASE: 'http://192.168.4.1:8081/api/wifi',
-  MAP_TILE_URL: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  MAP_TILE_URL: 'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+  MAP_TILE_FALLBACK_URL: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   MAP_CENTER: [39.9042, 116.4074],
   MAP_ZOOM: 15,
   SENSOR_INTERVAL: 2000,

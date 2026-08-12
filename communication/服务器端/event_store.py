@@ -10,12 +10,15 @@ import time
 from pathlib import Path
 
 
-EVENT_TYPES = frozenset({"survivor", "gas", "modem", "wifi", "video", "location"})
+EVENT_TYPES = frozenset({
+    "survivor", "gas", "modem", "wifi", "video", "location", "robot_control",
+})
 MAX_EVENT_ID_LENGTH = 128
 MAX_DEDUPE_KEY_LENGTH = 256
 MAX_TEXT_LENGTH = 512
-MAX_SNAPSHOT_LENGTH = 350_000
-SURVIVOR_EVENT_INTERVAL_MS = 10_000
+# A validated JPEG may be up to 512 KiB. Base64 expands it by roughly 4/3,
+# and the data-URL prefix adds a few more bytes.
+MAX_SNAPSHOT_LENGTH = 750_000
 
 
 def _text(value, limit=MAX_TEXT_LENGTH):
@@ -75,6 +78,9 @@ def normalize_event(raw):
         "gas": copy.deepcopy(raw.get("gas")) if isinstance(raw.get("gas"), dict) else None,
         "snapshotStatus": _text(raw.get("snapshotStatus"), 32) or "none",
         "snapshotData": None,
+        "frameId": int(raw["frameId"]) if _finite(raw.get("frameId")) else None,
+        "frameSequence": int(raw["frameSequence"])
+        if _finite(raw.get("frameSequence")) else None,
     }
     snapshot_data = raw.get("snapshotData")
     if (
@@ -148,24 +154,6 @@ class EventJournal:
                 (i for i, item in enumerate(self._events) if item["id"] == event["id"]),
                 None,
             )
-            if index is None and event["type"] == "survivor":
-                duplicate = next(
-                    (
-                        item
-                        for item in self._events
-                        if item["type"] == "survivor"
-                        and item.get("deviceId") == event.get("deviceId")
-                        and abs(item["timestamp"] - event["timestamp"])
-                        < SURVIVOR_EVENT_INTERVAL_MS
-                    ),
-                    None,
-                )
-                if duplicate is not None:
-                    index = self._events.index(duplicate)
-                    event["id"] = duplicate["id"]
-                    event["timestamp"] = duplicate["timestamp"]
-                    event["dedupeKey"] = duplicate.get("dedupeKey")
-                    event["location"] = event["location"] or duplicate.get("location")
             if event["dedupeKey"]:
                 duplicate = next(
                     (item for item in self._events if item.get("dedupeKey") == event["dedupeKey"]),

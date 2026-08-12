@@ -32,6 +32,7 @@ class ControlValidationTest(unittest.IsolatedAsyncioTestCase):
         original_get_modem = ws_control.get_modem_4g_state
         original_get_video_fps = ws_control.get_video_fps_state
         original_get_wifi = ws_control.get_wifi_sta_state
+        original_get_robot_control = ws_control.get_robot_control_state
         ws_control.web.WebSocketResponse = lambda **kwargs: socket
         ws_control.get_ap_stream_state = lambda: {
             "device_id": "esp32s3-01",
@@ -58,6 +59,11 @@ class ControlValidationTest(unittest.IsolatedAsyncioTestCase):
             "wifi_uplink_selected": False, "active_uplink": "l610",
             "networks": [],
         }
+        ws_control.get_robot_control_state = lambda: {
+            "online": True, "supported": True, "body_height": 20,
+            "speed_percent": 60, "terrain": True, "autonomous": False,
+            "radar": True, "radar_ready": True, "received_at": 124.5,
+        }
         try:
             response = await ws_control.ws_control_handler(FakeRequest())
         finally:
@@ -66,6 +72,7 @@ class ControlValidationTest(unittest.IsolatedAsyncioTestCase):
             ws_control.get_modem_4g_state = original_get_modem
             ws_control.get_video_fps_state = original_get_video_fps
             ws_control.get_wifi_sta_state = original_get_wifi
+            ws_control.get_robot_control_state = original_get_robot_control
 
         self.assertIs(response, socket)
         self.assertEqual(socket.messages, [{
@@ -102,7 +109,35 @@ class ControlValidationTest(unittest.IsolatedAsyncioTestCase):
                 "wifi_uplink_selected": False, "active_uplink": "l610",
                 "networks": [], "received_at": None,
             },
+            "robot_control": {
+                "supported": True, "body_height": 20, "speed_percent": 60,
+                "terrain": True, "autonomous": False, "radar": True,
+                "radar_ready": True, "received_at": 124.5,
+            },
         }])
+
+    def test_robot_control_is_strictly_validated(self):
+        valid = (
+            ("body_height", -30), ("body_height", 70),
+            ("speed_percent", 30), ("speed_percent", 100),
+            ("terrain", True), ("autonomous", False), ("radar", True),
+        )
+        for control, value in valid:
+            with self.subTest(control=control, value=value):
+                self.assertEqual(ws_control._validate_command(
+                    "robot_control", {"control": control, "value": value}, "robot-1",
+                ), {
+                    "cmd": "robot_control", "control": control,
+                    "value": value, "request_id": "robot-1",
+                })
+        for control, value in (
+                ("body_height", True), ("body_height", -31),
+                ("speed_percent", 101), ("terrain", 1), ("radar_ready", True),
+                ("unknown", True)):
+            with self.subTest(control=control, value=value):
+                self.assertIsNone(ws_control._validate_command(
+                    "robot_control", {"control": control, "value": value}, "robot-2",
+                ))
 
     def test_ap_stream_requires_boolean_and_request_id(self):
         self.assertEqual(
@@ -310,6 +345,25 @@ class ControlValidationTest(unittest.IsolatedAsyncioTestCase):
             "accepted": True,
             "message": "sent",
         }])
+
+    async def test_robot_control_is_queued(self):
+        socket = FakeWebSocket()
+        captured = []
+        original = ws_control.send_command_to_bw21
+        ws_control.send_command_to_bw21 = lambda command: captured.append(command) or True
+        try:
+            await ws_control.handle_control_message(socket, {
+                "type": "command_request", "requestId": "robot-height",
+                "cmd": "robot_control",
+                "params": {"control": "body_height", "value": 25},
+            })
+        finally:
+            ws_control.send_command_to_bw21 = original
+        self.assertEqual(captured, [{
+            "cmd": "robot_control", "control": "body_height", "value": 25,
+            "request_id": "robot-height",
+        }])
+        self.assertEqual(socket.messages[0]["message"], "queued")
 
     async def test_wifi_password_is_only_forwarded_to_device(self):
         socket = FakeWebSocket()

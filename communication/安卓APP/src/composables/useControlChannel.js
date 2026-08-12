@@ -2,6 +2,13 @@
 import { ref, computed } from 'vue'
 import cfg from '@/config/config'
 import { getWsClient } from '@/api/websocket'
+import {
+  acceptRobotControlRequest,
+  resolvedRobotModeChange,
+  robotControlRequestMatchesDevice,
+  validateRobotControl,
+} from '@/composables/robotControl'
+import { recordRobotModeEvent } from '@/composables/useEventStore'
 
 const connected = ref(false)
 const deviceOnline = ref(null)
@@ -84,6 +91,18 @@ const wifiSta = ref({
   active_uplink: 'none',
   networks: [],
 })
+const robotControl = ref({
+  supported: null,
+  body_height: null,
+  speed_percent: null,
+  terrain: null,
+  autonomous: null,
+  radar: null,
+  radar_ready: null,
+  avoidance_enabled: null,
+  received_at: null,
+})
+const robotControlRequest = ref({})
 
 let client = null
 let started = false
@@ -92,6 +111,7 @@ let apRequestTimer = null
 let modemRequestTimer = null
 let videoFpsRequestTimer = null
 let wifiRequestTimer = null
+const robotControlTimers = new Map()
 
 function clearApRequestTimer() {
   if (!apRequestTimer) return
@@ -255,6 +275,58 @@ function unknownWifiState() {
   }
 }
 
+function unknownRobotControlState() {
+  robotControl.value = {
+    supported: null,
+    body_height: null,
+    speed_percent: null,
+    terrain: null,
+    autonomous: null,
+    radar: null,
+    radar_ready: null,
+    avoidance_enabled: null,
+    received_at: null,
+  }
+}
+
+function clearRobotControlTimer(control) {
+  const timer = robotControlTimers.get(control)
+  if (timer) clearTimeout(timer)
+  robotControlTimers.delete(control)
+}
+
+function clearRobotControlRequest(control, status = 'idle', error = null) {
+  clearRobotControlTimer(control)
+  const next = { ...robotControlRequest.value }
+  if (status === 'idle') delete next[control]
+  else next[control] = { ...next[control], pending: false, status, error }
+  robotControlRequest.value = next
+}
+
+function clearAllRobotControlRequests() {
+  for (const control of [...robotControlTimers.keys()]) clearRobotControlTimer(control)
+  robotControlRequest.value = {}
+}
+
+function normalizeRobotControlState(value) {
+  if (!value || typeof value !== 'object') return null
+  const inRange = (candidate, min, max) => (
+    Number.isInteger(candidate) && candidate >= min && candidate <= max ? candidate : null
+  )
+  const boolOrNull = (candidate) => typeof candidate === 'boolean' ? candidate : null
+  return {
+    supported: boolOrNull(value.supported),
+    body_height: inRange(value.body_height, -30, 70),
+    speed_percent: inRange(value.speed_percent, 30, 100),
+    terrain: boolOrNull(value.terrain),
+    autonomous: boolOrNull(value.autonomous),
+    radar: boolOrNull(value.radar),
+    radar_ready: boolOrNull(value.radar_ready),
+    avoidance_enabled: boolOrNull(value.avoidance_enabled),
+    received_at: value.received_at ?? null,
+  }
+}
+
 function normalizeApState(value) {
   if (!value || typeof value !== 'object') return null
   const allowedStates = new Set(['starting', 'stopping', 'enabled', 'disabled', 'error'])
@@ -330,6 +402,15 @@ function normalizeWifiState(value) {
   }
 }
 
+function reconcileRobotControlRequest(control, reportedValue) {
+  const request = robotControlRequest.value[control]
+  if (!robotControlRequestMatchesDevice(request, reportedValue)) return false
+  const modeChange = resolvedRobotModeChange(control, request, reportedValue)
+  if (modeChange) recordRobotModeEvent(modeChange)
+  clearRobotControlRequest(control, 'success')
+  return true
+}
+
 function handleMessage(raw) {
   let message
   try {
@@ -369,12 +450,31 @@ function handleMessage(raw) {
         setWifiRequest({ ...wifiRequest.value, status: 'waiting' })
       }
     }
+    for (const [control, request] of Object.entries(robotControlRequest.value)) {
+      if (!request.pending || ackRequestId !== request.request_id) continue
+      if (message.accepted === false) clearRobotControlRequest(control, 'rejected', message.message || '命令被拒绝')
+      else if (message.accepted === true) {
+        const acceptedRequest = acceptRobotControlRequest(request)
+        if (!acceptedRequest) continue
+        robotControlRequest.value = {
+          ...robotControlRequest.value,
+          [control]: acceptedRequest,
+        }
+        // Device state may arrive before the server ACK. Reconcile immediately
+        // so both message orders require the same two confirmations.
+        reconcileRobotControlRequest(control, robotControl.value[control])
+      }
+    }
   }
   if (message?.type === 'device_state' && typeof message.online === 'boolean') {
     deviceOnline.value = message.online
     if (message.online === false) resetApRequest()
     if (message.online === false && wifiRequest.value.pending) {
       failWifiRequest('disconnected', '设备已离线')
+    }
+    if (message.online === false) {
+      for (const control of Object.keys(robotControlRequest.value)) clearRobotControlRequest(control)
+      unknownRobotControlState()
     }
   }
 
@@ -474,6 +574,17 @@ function handleMessage(raw) {
       }
     }
   }
+
+  const robotControlReported = message?.type === 'device_state'
+    ? message.robot_control
+    : message?.device_state?.robot_control
+  const normalizedRobotControl = normalizeRobotControlState(robotControlReported)
+  if (normalizedRobotControl) {
+    robotControl.value = normalizedRobotControl
+    for (const control of Object.keys(robotControlRequest.value)) {
+      reconcileRobotControlRequest(control, normalizedRobotControl[control])
+    }
+  }
 }
 
 function connect() {
@@ -488,6 +599,8 @@ function connect() {
       unknownModemState()
       unknownVideoFpsState()
       unknownWifiState()
+      unknownRobotControlState()
+      clearAllRobotControlRequests()
     },
     onClose() {
       connected.value = false
@@ -500,6 +613,8 @@ function connect() {
       unknownVideoFpsState()
       if (wifiRequest.value.pending) failWifiRequest('disconnected', '控制连接已断开')
       unknownWifiState()
+      unknownRobotControlState()
+      clearAllRobotControlRequests()
     },
     onError() {
       connected.value = false
@@ -512,6 +627,8 @@ function connect() {
       unknownVideoFpsState()
       if (wifiRequest.value.pending) failWifiRequest('disconnected', '控制连接已断开')
       unknownWifiState()
+      unknownRobotControlState()
+      clearAllRobotControlRequests()
     },
   })
   client.connect()
@@ -527,6 +644,35 @@ function sendCommand(cmd, params = {}) {
   const requestId = makeRequestId()
   const sent = client.send({ type: 'command_request', cmd, params, requestId })
   return sent ? requestId : null
+}
+
+function requestRobotControl(control, value) {
+  const params = validateRobotControl(control, value)
+  if (!params || !connected.value || !client) return null
+  const previousValue = robotControl.value[control]
+  if (typeof value === 'boolean' && previousValue === value) return null
+  const requestId = makeRequestId()
+  if (!client.send({ type: 'command_request', cmd: 'robot_control', params, requestId })) return null
+
+  clearRobotControlTimer(control)
+  robotControlRequest.value = {
+    ...robotControlRequest.value,
+    [control]: {
+      pending: true,
+      request_id: requestId,
+      value,
+      previous_value: previousValue,
+      status: 'queued',
+      error: null,
+    },
+  }
+  robotControlTimers.set(control, setTimeout(() => {
+    const request = robotControlRequest.value[control]
+    if (request?.pending && request.request_id === requestId) {
+      clearRobotControlRequest(control, 'timeout', '设备确认超时')
+    }
+  }, 5000))
+  return requestId
 }
 
 function requestApStream(enabled) {
@@ -683,7 +829,10 @@ export function useControlChannel() {
     videoFpsRequest,
     wifiSta,
     wifiRequest,
+    robotControl,
+    robotControlRequest,
     sendCommand,
+    requestRobotControl,
     requestApStream,
     requestModem4g,
     requestVideoFps,

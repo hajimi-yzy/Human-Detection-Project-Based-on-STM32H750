@@ -16,6 +16,7 @@ from udp_sensor_receiver import (
     _valid_wifi_credentials,
     get_ap_stream_state,
     get_modem_4g_state,
+    get_robot_control_state,
     get_video_fps_state,
     get_wifi_sta_state,
     send_command_to_bw21,
@@ -32,17 +33,22 @@ def _current_control_state():
     modem_4g = get_modem_4g_state()
     video_fps = get_video_fps_state()
     wifi_sta = get_wifi_sta_state()
+    robot_control = get_robot_control_state()
     return {
         "device_id": (ap_stream.get("device_id") or modem_4g.get("device_id")
-                      or video_fps.get("device_id") or wifi_sta.get("device_id")),
+                      or video_fps.get("device_id") or wifi_sta.get("device_id")
+                      or robot_control.get("device_id")),
         "boot_id": (ap_stream.get("boot_id") or modem_4g.get("boot_id")
-                    or video_fps.get("boot_id") or wifi_sta.get("boot_id")),
+                    or video_fps.get("boot_id") or wifi_sta.get("boot_id")
+                    or robot_control.get("boot_id")),
         "online": bool(ap_stream.get("online") or modem_4g.get("online")
-                       or video_fps.get("online") or wifi_sta.get("online")),
+                       or video_fps.get("online") or wifi_sta.get("online")
+                       or robot_control.get("online")),
         "ap_stream": ap_stream,
         "modem_4g": modem_4g,
         "video_fps": video_fps,
         "wifi_sta": wifi_sta,
+        "robot_control": robot_control,
     }
 
 
@@ -153,6 +159,31 @@ def _validate_command(command, params, request_id=None):
             result["use_wifi"] = use_wifi
         return result
 
+    if command == "robot_control":
+        request_id = _validated_request_id(request_id)
+        if request_id is None or not isinstance(params, dict):
+            return None
+        control = params.get("control")
+        value = params.get("value")
+        if control == "body_height":
+            valid = (isinstance(value, int) and not isinstance(value, bool)
+                     and -30 <= value <= 70)
+        elif control == "speed_percent":
+            valid = (isinstance(value, int) and not isinstance(value, bool)
+                     and 30 <= value <= 100)
+        elif control in ("terrain", "autonomous", "radar"):
+            valid = isinstance(value, bool)
+        else:
+            valid = False
+        if not valid:
+            return None
+        return {
+            "cmd": "robot_control",
+            "control": control,
+            "value": value,
+            "request_id": request_id,
+        }
+
     if command != "ps2_button" or not isinstance(params, dict):
         return None
     request_id = _validated_request_id(request_id)
@@ -211,7 +242,7 @@ async def handle_control_message(ws, data):
     sent = send_command_to_bw21(command)
     success_message = (
         'queued'
-        if command['cmd'] in ('ap_stream', 'modem_4g', 'video_fps', 'wifi_sta')
+        if command['cmd'] in ('ap_stream', 'modem_4g', 'video_fps', 'wifi_sta', 'robot_control')
         else 'sent'
     )
     await ws.send_json({
@@ -235,6 +266,8 @@ def _device_state_message(state):
     modem_4g = state.get('modem_4g') if isinstance(state.get('modem_4g'), dict) else {}
     video_fps = state.get('video_fps') if isinstance(state.get('video_fps'), dict) else {}
     wifi_sta = state.get('wifi_sta') if isinstance(state.get('wifi_sta'), dict) else {}
+    robot_control = (state.get('robot_control')
+                     if isinstance(state.get('robot_control'), dict) else {})
     return {
         'type': 'device_state',
         'device_id': state.get('device_id'),
@@ -288,6 +321,16 @@ def _device_state_message(state):
             'active_uplink': wifi_sta.get('active_uplink', 'none'),
             'networks': wifi_sta.get('networks', []),
             'received_at': wifi_sta.get('received_at'),
+        },
+        'robot_control': {
+            'supported': robot_control.get('supported'),
+            'body_height': robot_control.get('body_height'),
+            'speed_percent': robot_control.get('speed_percent'),
+            'terrain': robot_control.get('terrain'),
+            'autonomous': robot_control.get('autonomous'),
+            'radar': robot_control.get('radar'),
+            'radar_ready': robot_control.get('radar_ready'),
+            'received_at': robot_control.get('received_at'),
         },
     }
 

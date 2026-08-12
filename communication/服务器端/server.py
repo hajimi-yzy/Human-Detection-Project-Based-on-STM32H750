@@ -7,11 +7,12 @@ import time
 
 from aiohttp import web
 
+from auth import AuthManager
 from api_handler import periodic_location_event_recorder, setup_api_routes
 from mjpeg_server import mjpeg_handler, start_ffmpeg, stop_ffmpeg
 from tcp_receiver import start_tcp_receiver
 from udp_receiver import start_udp_receiver
-from udp_sensor_receiver import start_udp_sensor_receiver
+from udp_sensor_receiver import start_udp_sensor_receiver, wait_for_alarm_events
 from ws_control import broadcast_ap_stream_state, ws_control_handler
 from ws_gps import ws_gps_handler
 from ws_sensor import ws_sensor_handler
@@ -36,13 +37,64 @@ async def telemetry_api_cors(request, handler):
     return response
 
 
+_PUBLIC_HTTP_PATHS = {
+    '/api/auth/login',
+    '/api/health',
+    '/api/ready',
+}
+
+_REALTIME_PATHS = {
+    '/ws/video',
+    '/ws/control',
+    '/ws/sensor',
+    '/ws/gps',
+    '/live/mjpeg',
+}
+
+
+def _request_bearer_token(request):
+    authorization = request.headers.get('Authorization', '')
+    prefix = 'Bearer '
+    if authorization.startswith(prefix):
+        return authorization[len(prefix):].strip()
+    return ''
+
+
+@web.middleware
+async def authenticated_control_surface(request, handler):
+    if request.method == 'OPTIONS' or request.path in _PUBLIC_HTTP_PATHS:
+        return await handler(request)
+
+    manager = AuthManager.from_env()
+    if not manager.configured:
+        return web.json_response(
+            {'code': 503, 'message': 'auth_not_configured'}, status=503
+        )
+    if request.path in _REALTIME_PATHS:
+        claims = manager.verify_realtime_ticket(
+            request.query.get('ticket', '').strip()
+        )
+        error_message = 'invalid_or_expired_realtime_ticket'
+    else:
+        claims = manager.verify_token(_request_bearer_token(request))
+        error_message = 'invalid_or_expired_token'
+    if claims is None:
+        return web.json_response(
+            {'code': 401, 'message': error_message}, status=401
+        )
+    request['auth_claims'] = claims
+    return await handler(request)
+
+
 async def main():
     legacy_enabled = _env_bool("LEGACY_BW21_ENABLED", True)
     runtime = {
         'started_monotonic': time.monotonic(),
         'listeners_ready': False,
     }
-    app = web.Application(middlewares=[telemetry_api_cors])
+    app = web.Application(
+        middlewares=[telemetry_api_cors, authenticated_control_surface]
+    )
     app['runtime'] = runtime
     app.router.add_get('/ws/video', ws_video_handler)
     app.router.add_get('/ws/control', ws_control_handler)
@@ -122,6 +174,14 @@ async def main():
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        alarm_events_drained = await asyncio.get_running_loop().run_in_executor(
+            None, wait_for_alarm_events, 5.0
+        )
+        if not alarm_events_drained:
+            print(
+                '[EVENTS] timed out waiting for queued alarm events during shutdown',
+                flush=True,
+            )
         stop_ffmpeg()
         await runner.cleanup()
         print('Video gateway stopped', flush=True)

@@ -29,7 +29,7 @@
         v-for="event in eventsToDisplay"
         :key="event.id"
         class="event-item"
-        :class="[event.type === 'location' ? 'event-position' : `event-${event.type}`, { 'event-failed': ['modem', 'wifi', 'video'].includes(event.type) && !event.success }]"
+        :class="[event.type === 'location' ? 'event-position' : `event-${event.type}`, { 'event-failed': operationEventTypes.includes(event.type) && !event.success }]"
       >
         <div class="event-title-row">
           <div class="flex items-center gap-1.5 min-w-0">
@@ -37,7 +37,7 @@
               <UserFilled v-if="event.type === 'survivor'" />
               <VideoCamera v-else-if="event.type === 'video'" />
               <LocationFilled v-else-if="event.type === 'location'" />
-              <Connection v-else-if="['modem', 'wifi'].includes(event.type)" />
+              <Connection v-else-if="['modem', 'wifi', 'robot_control'].includes(event.type)" />
               <WarningFilled v-else />
             </el-icon>
             <strong>{{ eventTitle(event) }}</strong>
@@ -53,12 +53,12 @@
           {{ event.message || '机器人定时位置记录' }}
         </p>
 
-        <template v-else-if="['modem', 'wifi', 'video'].includes(event.type)">
+        <template v-else-if="operationEventTypes.includes(event.type)">
           <p class="event-operation">{{ event.operation }}</p>
           <p class="event-message">{{ event.message }}</p>
         </template>
 
-        <p v-if="!['modem', 'wifi', 'video'].includes(event.type) || event.location" class="event-location">
+        <p v-if="!operationEventTypes.includes(event.type) || event.location" class="event-location">
           <el-icon><LocationFilled /></el-icon>
           <span>{{ formatLocation(event.location) }}</span>
         </p>
@@ -129,6 +129,7 @@ const props = defineProps({
 })
 
 const { events, clearEvents } = useEventStore()
+const operationEventTypes = ['modem', 'wifi', 'video', 'robot_control']
 const selectedEvent = ref(null)
 const eventsToDisplay = computed(() => {
   if (!props.maxItems || props.maxItems < 1) return events.value
@@ -158,13 +159,14 @@ function eventTitle(event) {
   if (event.type === 'location') return '机器人位置记录'
   if (event.type === 'wifi') return event.success ? 'Wi-Fi 操作已生效' : 'Wi-Fi 操作未生效'
   if (event.type === 'video') return event.success ? '视频流设置已生效' : '视频流设置未生效'
+  if (event.type === 'robot_control') return event.message || '机器人模式已更新'
   return event.success ? '4G 操作已生效' : '4G 操作未生效'
 }
 
 function eventIconClass(event) {
   if (event.type === 'survivor') return 'text-blue-500'
   if (event.type === 'location') return 'text-green-500'
-  if (['modem', 'wifi', 'video'].includes(event.type) && event.success) return 'text-green-500'
+  if (operationEventTypes.includes(event.type) && event.success) return 'text-green-500'
   return 'text-red-500'
 }
 
@@ -320,10 +322,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .event-modem::before { background: #34c759; }
 .event-wifi::before { background: #34c759; }
 .event-video::before { background: #34c759; }
+.event-robot_control::before { background: #34c759; }
 .event-position::before { background: #007aff; }
 .event-modem.event-failed::before,
 .event-wifi.event-failed::before,
 .event-video.event-failed::before { background: #ff3b30; }
+.event-robot_control.event-failed::before { background: #ff3b30; }
 .event-title-row {
   display: flex;
   align-items: flex-start;

@@ -1,11 +1,11 @@
 {
   "name": "zhixun-jingling-android-app",
-  "version": "1.2.4",
+  "version": "1.2.9",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test:unit": "node --test src/composables/alarmPopupQueue.test.mjs src/composables/cooldownGate.test.mjs src/composables/eventLocation.test.mjs src/native/localPortalAddress.test.mjs",
+    "test:unit": "node --test src/composables/alarmEventTracker.test.mjs src/composables/alarmPopupQueue.test.mjs src/composables/cooldownGate.test.mjs src/composables/eventLocation.test.mjs src/composables/locationState.test.mjs src/composables/robotControl.test.mjs src/native/localPortalAddress.test.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "android:sync": "npm run build && cap sync android",

@@ -24,7 +24,7 @@
         :key="frameKey"
         :src="url"
         title="机器人现场配置台"
-        allow="fullscreen"
+        sandbox="allow-forms allow-same-origin allow-scripts"
         referrerpolicy="no-referrer"
         @load="onFrameLoad"
       ></iframe>

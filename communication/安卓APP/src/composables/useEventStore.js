@@ -1,5 +1,5 @@
 /** Durable event journal shared by every page and browser session. */
-import { ref, watch } from 'vue'
+import { effectScope, ref, watch } from 'vue'
 import {
   deleteEvents,
   fetchEvents,
@@ -10,7 +10,7 @@ import {
 } from '@/api'
 import { useSensorStore } from '@/composables/useSensorStore'
 import { useGpsStore } from '@/composables/useGpsStore'
-import { createCooldownGate } from '@/composables/cooldownGate'
+import { createAlarmEventTracker } from '@/composables/alarmEventTracker'
 import {
   cellEventLocation,
   gpsEventLocation,
@@ -18,34 +18,32 @@ import {
 } from '@/composables/eventLocation'
 
 const MAX_EVENTS = 200
-const MAX_PROCESSED_FRAMES = 512
 const SYNC_INTERVAL_MS = 5000
-const SURVIVOR_EVENT_INTERVAL_MS = 10_000
 
 const events = ref([])
-const processedFrames = new Set()
-const processedFrameOrder = []
 const pendingEvents = new Map()
 const flushingEvents = new Set()
-const survivorEventGate = createCooldownGate(SURVIVOR_EVENT_INTERVAL_MS)
+const canonicalEventIds = new Map()
 
 let started = false
 let syncTimer = null
 let syncRunning = false
-let activeBootId = null
-let lastReceivedAt = 0
-let personLatched = false
-let gasLatched = false
 let eventCounter = 0
+let eventScope = null
 
 function makeEventId() {
   eventCounter = (eventCounter + 1) >>> 0
   return `event-${Date.now().toString(36)}-${eventCounter.toString(36)}`
 }
 
-function frameKey(point) {
-  if (!point || point.boot_id == null || point.seq == null) return null
-  return `${point.device_id ?? 'unknown'}:${point.boot_id}:${point.seq}`
+function resolveEventId(id) {
+  let current = id
+  const seen = new Set()
+  while (canonicalEventIds.has(current) && !seen.has(current)) {
+    seen.add(current)
+    current = canonicalEventIds.get(current)
+  }
+  return current
 }
 
 function sameFrame(sensor, gps) {
@@ -57,21 +55,6 @@ function sameFrame(sensor, gps) {
 
 function validLocation(gps) {
   return gpsEventLocation(gps)
-}
-
-function normalizeGasAlarm(value) {
-  const alarm = value && typeof value === 'object' ? value.alarm : value
-  if (alarm === true || alarm === 1) return true
-  if (alarm === false || alarm === 0) return false
-  return null
-}
-
-function rememberFrame(key) {
-  processedFrames.add(key)
-  processedFrameOrder.push(key)
-  while (processedFrameOrder.length > MAX_PROCESSED_FRAMES) {
-    processedFrames.delete(processedFrameOrder.shift())
-  }
 }
 
 function revokeSnapshot(event) {
@@ -120,9 +103,16 @@ function mergeRemoteEvents(remoteEvents) {
 }
 
 function mergeSavedEvent(saved, previousId) {
-  const previous = events.value.find((event) => event.id === previousId)
+  const resolvedPreviousId = resolveEventId(previousId)
+  const previous = events.value.find(
+    (event) => event.id === previousId || event.id === resolvedPreviousId || event.id === saved.id,
+  )
   const hydrated = hydrateEvent(saved, previous)
-  events.value = events.value.filter((event) => event.id !== previousId && event.id !== saved.id)
+  canonicalEventIds.set(previousId, saved.id)
+  canonicalEventIds.set(resolvedPreviousId, saved.id)
+  events.value = events.value.filter(
+    (event) => event.id !== previousId && event.id !== resolvedPreviousId && event.id !== saved.id,
+  )
   events.value.unshift(hydrated)
   events.value.sort((left, right) => (right.timestamp || 0) - (left.timestamp || 0))
   trimEvents()
@@ -172,7 +162,8 @@ async function syncEvents() {
 }
 
 function updateEvent(id, patch, persist = false) {
-  const target = events.value.find((event) => event.id === id)
+  const resolvedId = resolveEventId(id)
+  const target = events.value.find((event) => event.id === id || event.id === resolvedId)
   if (!target) return false
   Object.assign(target, patch)
   if (persist) persistEvent(target)
@@ -247,7 +238,7 @@ function addEvent(type, point, currentGps) {
     deviceId: point.device_id ?? null,
     bootId: point.boot_id ?? null,
     sequence: point.seq ?? null,
-    dedupeKey: `telemetry:${point.device_id ?? 'unknown'}:${point.boot_id ?? 'unknown'}:${point.seq ?? 'unknown'}:${type}`,
+    dedupeKey: telemetryDedupeKey(point, type),
     location: sameFrame(point, currentGps) ? validLocation(currentGps) : null,
     gas: type === 'gas' ? {
       concentration: point.gas?.concentration ?? null,
@@ -268,36 +259,15 @@ function addEvent(type, point, currentGps) {
   if (type === 'survivor') void attachSnapshot(event.id)
 }
 
-function processTelemetry(point, currentGps) {
-  if (!point || point.online !== true) return
-  const key = frameKey(point)
-  if (!key || processedFrames.has(key)) return
-
-  const receivedAt = Number(point.received_at) || 0
-  if (receivedAt && receivedAt < lastReceivedAt) return
-  rememberFrame(key)
-  if (receivedAt) lastReceivedAt = Math.max(lastReceivedAt, receivedAt)
-
-  if (activeBootId !== point.boot_id) {
-    activeBootId = point.boot_id
-    personLatched = false
-    gasLatched = false
+function telemetryDedupeKey(point, type) {
+  if (point.boot_id != null && Number.isInteger(point.seq)) {
+    return `telemetry:${point.device_id ?? 'unknown'}:${point.boot_id}:${point.seq}:${type}`
   }
-
-  const gasAlarm = normalizeGasAlarm(point.gas)
-  const personDetected = point.person_detected
-
-  if (gasAlarm === false) gasLatched = false
-  if (personDetected === 0 || personDetected === false) personLatched = false
-
-  if (gasAlarm === true && !gasLatched) {
-    gasLatched = true
-    addEvent('gas', point, currentGps)
+  const receivedAt = Number(point.received_at)
+  if (Number.isFinite(receivedAt) && receivedAt > 0) {
+    return `telemetry:${point.device_id ?? 'unknown'}:${point.boot_id ?? 'unknown'}:received:${Math.round(receivedAt * 1000)}:${type}`
   }
-  if ((personDetected === 1 || personDetected === true) && !personLatched) {
-    personLatched = true
-    if (survivorEventGate.tryAccept()) addEvent('survivor', point, currentGps)
-  }
+  return null
 }
 
 function start() {
@@ -305,7 +275,19 @@ function start() {
   started = true
   const sensorStore = useSensorStore()
   const gpsStore = useGpsStore()
-  watch(sensorStore.data, (point) => processTelemetry(point, gpsStore.data.value), { immediate: true })
+  const tracker = createAlarmEventTracker(
+    (type, point) => {
+      if (window.__ROBOT_CLOUD_ACTIVE === true) {
+        addEvent(type, point, gpsStore.data.value)
+      }
+    },
+  )
+  // A detached effect scope keeps alarm journaling alive when a responsive
+  // event panel is unmounted, the page tree changes, or the user logs in again.
+  eventScope = effectScope(true)
+  eventScope.run(() => {
+    watch(sensorStore.data, (point) => tracker.ingest(point), { immediate: true })
+  })
   resumeEventSync()
 }
 
@@ -326,6 +308,7 @@ async function clearEvents() {
   events.value = []
   pendingEvents.clear()
   flushingEvents.clear()
+  canonicalEventIds.clear()
   try {
     await deleteEvents()
   } catch {
@@ -334,7 +317,13 @@ async function clearEvents() {
   }
 }
 
-function recordOperationEvent(type, { operation, success, message, location = null }) {
+function recordOperationEvent(type, {
+  operation,
+  success,
+  message,
+  location = null,
+  dedupeKey = null,
+}) {
   const event = {
     id: makeEventId(),
     type,
@@ -344,7 +333,7 @@ function recordOperationEvent(type, { operation, success, message, location = nu
     message,
     location: normalizeEventLocation(location),
     gas: null,
-    dedupeKey: null,
+    dedupeKey,
     snapshotData: null,
     snapshotUrl: null,
     snapshotStatus: 'none',
@@ -382,6 +371,22 @@ function recordVideoEvent({ operation, success, message }) {
   })
 }
 
+export function recordRobotModeEvent({ control, enabled, requestId }) {
+  const labels = {
+    terrain: '越野模式',
+    autonomous: '自主避障',
+  }
+  const label = labels[control]
+  if (!label || typeof enabled !== 'boolean' || !requestId) return null
+  const message = `${label}已${enabled ? '开启' : '关闭'}`
+  return recordOperationEvent('robot_control', {
+    operation: label,
+    success: true,
+    message,
+    dedupeKey: `robot_control:${requestId}`,
+  })
+}
+
 export function useEventStore() {
   start()
   return {
@@ -390,6 +395,7 @@ export function useEventStore() {
     recordModemEvent,
     recordWifiEvent,
     recordVideoEvent,
+    recordRobotModeEvent,
     syncEvents,
   }
 }

@@ -34,6 +34,7 @@
               embedded
               compact
               :visible="true"
+              :active="activeTab === 'control'"
               :draggable="false"
               :resizable="false"
             />
@@ -45,8 +46,15 @@
         <ControlPanel ref="controlRef" embedded mobile />
       </section>
 
-      <section v-show="activeTab === 'location'" class="responsive-pane location-pane" aria-label="位置">
-        <MapWindow ref="mapRef" embedded :visible="true" :draggable="false" :resizable="false" />
+      <section v-if="activeTab === 'location'" class="responsive-pane location-pane" aria-label="位置">
+        <MapWindow
+          ref="mapRef"
+          embedded
+          :visible="true"
+          :active="activeTab === 'location'"
+          :draggable="false"
+          :resizable="false"
+        />
       </section>
 
       <section v-show="activeTab === 'data'" class="responsive-pane data-pane" aria-label="实时数据">
@@ -198,11 +206,11 @@ watch(activeTab, async (tab, previous) => {
   if (previous === 'control' && tab !== 'control') controlRef.value?.releaseAllButtons?.()
   if (tab === 'location') {
     await nextTick()
-    mapRef.value?.invalidateSize?.()
+    mapRef.value?.recenterAfterLayout?.()
   }
   if (tab === 'control') {
     await nextTick()
-    controlMapRef.value?.invalidateSize?.()
+    controlMapRef.value?.recenterAfterLayout?.()
   }
 })
 
@@ -214,11 +222,11 @@ watch(isPhone, async (phone) => {
   }
   if (activeTab.value === 'location') {
     await nextTick()
-    mapRef.value?.invalidateSize?.()
+    mapRef.value?.recenterAfterLayout?.()
   }
   if (activeTab.value === 'control') {
     await nextTick()
-    controlMapRef.value?.invalidateSize?.()
+    controlMapRef.value?.recenterAfterLayout?.()
   }
 })
 
@@ -290,6 +298,7 @@ onBeforeUnmount(() => {
   padding: 10px;
 }
 .control-pane, .data-pane, .settings-pane { overflow-y: auto; overscroll-behavior: contain; }
+.control-pane { overflow-x: hidden; }
 .control-pane { display: grid; align-content: start; gap: 10px; }
 .video-shell { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 220px; }
 .video-shell :deep(.glass-window-body) { padding: 0; }

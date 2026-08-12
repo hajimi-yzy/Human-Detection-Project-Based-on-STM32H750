@@ -3,7 +3,7 @@ const path = require('path')
 const sharp = require('sharp')
 
 const frontendRoot = path.resolve(__dirname, '..')
-const svgPath = path.join(frontendRoot, 'src', 'assets', 'zx-suture-mark.svg')
+const svgPath = path.join(frontendRoot, 'public', 'brand', 'zx-suture-mark.svg')
 const resourceRoot = path.join(frontendRoot, 'android', 'app', 'src', 'main', 'res')
 const svg = fs.readFileSync(svgPath)
 const foregroundSvg = Buffer.from(

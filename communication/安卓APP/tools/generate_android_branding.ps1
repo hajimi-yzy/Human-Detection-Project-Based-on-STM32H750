@@ -1,6 +1,6 @@
 param(
     [string]$ResourceRoot = (Join-Path $PSScriptRoot '..\android\app\src\main\res'),
-    [string]$PreviewPath = (Join-Path $PSScriptRoot '..\design\zx-suture-app-icon-512.png')
+    [string]$PreviewPath = (Join-Path $PSScriptRoot '..\design\spider-001-app-icon-512.png')
 )
 
 $ErrorActionPreference = 'Stop'

@@ -3,8 +3,44 @@ import json
 import os
 import time
 import unittest
+from unittest.mock import patch
 
 import api_handler
+from auth import AuthManager, hash_password
+
+
+class RealtimeTicketApiTest(unittest.IsolatedAsyncioTestCase):
+    async def test_authenticated_session_can_exchange_for_realtime_ticket(self):
+        env = {
+            'APP_AUTH_USERNAME': 'admin',
+            'APP_AUTH_PASSWORD_HASH': hash_password(
+                'correct horse battery staple', iterations=100_000
+            ),
+            'APP_AUTH_SECRET': 's' * 48,
+        }
+        with patch.dict(os.environ, env, clear=True):
+            response = await api_handler.api_realtime_ticket({
+                'auth_claims': {'sub': 'admin'}
+            })
+            body = json.loads(response.text)
+            ticket = body['data']['ticket']
+            claims = AuthManager.from_env().verify_realtime_ticket(ticket)
+
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        self.assertEqual(claims['scope'], 'realtime')
+
+    async def test_ticket_exchange_fails_closed_without_verified_claims(self):
+        env = {
+            'APP_AUTH_USERNAME': 'admin',
+            'APP_AUTH_PASSWORD_HASH': hash_password(
+                'correct horse battery staple', iterations=100_000
+            ),
+            'APP_AUTH_SECRET': 's' * 48,
+        }
+        with patch.dict(os.environ, env, clear=True):
+            response = await api_handler.api_realtime_ticket({})
+        self.assertEqual(response.status, 401)
 
 
 class VideoSnapshotApiTest(unittest.IsolatedAsyncioTestCase):

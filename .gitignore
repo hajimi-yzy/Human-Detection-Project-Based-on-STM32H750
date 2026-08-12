@@ -39,3 +39,10 @@ communication/固件/sdkconfig.old
 communication/服务器端/server.log
 communication/服务器端/.env
 communication/服务器端/.env.*
+communication/服务器端/.auth.env
+communication/服务器端/.runtime.env
+communication/服务器端/events.json
+communication/安卓APP/dist-windows/
+communication/安卓APP/windows/node_modules/
+communication/安卓APP/windows/release*/
+communication/安卓APP/windows/staging*/

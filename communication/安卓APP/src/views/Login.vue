@@ -8,7 +8,7 @@
           <p>SMART INSPECTION</p>
           <h1>智巡精灵</h1>
         </div>
-        <span class="version">APP 1.2.4</span>
+        <span class="version">{{ platformLabel }} {{ runtimeVersion }}</span>
       </header>
 
       <div class="login-copy">
@@ -82,7 +82,7 @@
 
         <div class="security-note">
           <i></i>
-          <span>账号由云端验证；App 不保存管理员密码。</span>
+          <span>账号由云端验证；客户端不保存管理员密码。</span>
         </div>
         <details class="credential-help">
           <summary>首次使用或忘记密码？</summary>
@@ -122,6 +122,9 @@ const usernameInput = ref(null)
 const passwordInput = ref(null)
 const capsLock = ref(false)
 const networkOnline = ref(navigator.onLine)
+const isWindowsDesktop = window.zhixunDesktop?.platform === 'windows'
+const platformLabel = isWindowsDesktop ? 'WINDOWS' : 'APP'
+const runtimeVersion = ref('1.2.9')
 const insecureCloud = computed(() => {
   try {
     const url = new URL(cfg.API_BASE)
@@ -167,6 +170,13 @@ function syncNetworkState() {
 onMounted(async () => {
   window.addEventListener('online', syncNetworkState)
   window.addEventListener('offline', syncNetworkState)
+  if (isWindowsDesktop) {
+    try {
+      runtimeVersion.value = await window.zhixunDesktop.getVersion()
+    } catch {
+      // The displayed fallback stays aligned with the shared app build.
+    }
+  }
   await nextTick()
   if (window.matchMedia?.('(pointer: fine)').matches) {
     usernameInput.value?.focus?.()
@@ -1066,6 +1076,142 @@ footer b {
   }
   .login-button {
     transition: none;
+  }
+}
+
+/* Wide desktop composition. The shared mobile surface remains unchanged. */
+@media (min-width: 900px) {
+  .login-page {
+    padding: 32px;
+  }
+
+  .login-shell {
+    width: min(100%, 1040px);
+    min-height: min(610px, calc(100dvh - 64px));
+    max-height: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(390px, 430px);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "brand form"
+      "copy form"
+      "status form"
+      "footer form";
+    column-gap: 72px;
+    row-gap: 18px;
+    padding: 42px 48px;
+    overflow: visible;
+    border-radius: 32px;
+    border-color: rgba(255, 255, 255, .82);
+    background: rgba(255, 255, 255, .72);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, .95),
+      0 28px 76px rgba(36, 53, 68, .16);
+    backdrop-filter: blur(30px) saturate(135%);
+    -webkit-backdrop-filter: blur(30px) saturate(135%);
+  }
+
+  .login-page .brand-header {
+    grid-area: brand;
+    min-height: 64px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .brand-logo {
+    width: 56px;
+    height: 56px;
+    flex-basis: 56px;
+    border-radius: 16px;
+    box-shadow: 0 14px 28px rgba(16, 25, 34, .18);
+  }
+
+  .brand-header p {
+    margin-bottom: 5px;
+    font-size: 10px;
+  }
+
+  .brand-header h1 {
+    font-size: 22px;
+  }
+
+  .version {
+    padding: 7px 11px;
+    font-size: 9px;
+  }
+
+  .login-copy {
+    grid-area: copy;
+    align-self: center;
+    margin: 0;
+    padding: 32px 0;
+  }
+
+  .login-copy > span {
+    min-height: 30px;
+    padding: 0 13px;
+    font-size: 11px;
+  }
+
+  .login-copy h2 {
+    max-width: 460px;
+    margin: 22px 0 13px;
+    font-size: 48px;
+    line-height: 1.08;
+    letter-spacing: 0;
+  }
+
+  .login-copy p {
+    max-width: 430px;
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.75;
+  }
+
+  .connectivity-strip {
+    grid-area: status;
+    width: min(100%, 430px);
+    min-height: 42px;
+    margin: 0;
+    padding: 0 14px;
+    font-size: 11px;
+  }
+
+  .login-card {
+    grid-area: form;
+    align-self: center;
+    width: 100%;
+    margin: 0;
+    padding: 32px;
+    gap: 18px;
+    border-radius: 24px;
+  }
+
+  .login-card input {
+    min-height: 52px;
+  }
+
+  .login-button {
+    min-height: 52px;
+  }
+
+  footer {
+    grid-area: footer;
+    justify-content: flex-start;
+    margin: 0;
+    padding: 0;
+    font-size: 11px;
+  }
+
+  :global(.dark) .login-shell {
+    border-color: rgba(255, 255, 255, .12);
+    background: rgba(17, 27, 37, .78);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, .1),
+      0 30px 82px rgba(0, 0, 0, .38);
   }
 }
 </style>

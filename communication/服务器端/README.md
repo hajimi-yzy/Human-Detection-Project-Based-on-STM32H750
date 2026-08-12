@@ -1,5 +1,7 @@
 # ESP32-S3 / BW21 video gateway
 
+Release: `1.2.9`
+
 ## Ports and compatibility
 
 - `8765/tcp`: HTTP, MJPEG and the existing WebSocket endpoints.
@@ -45,18 +47,26 @@ in `events.json` beside `server.py`; set `EVENT_JOURNAL_PATH` to move the file.
 clamped to at least 60 seconds. The journal retains the newest 200 events.
 
 Cell lookup is disabled unless the server process has one supported provider
-configured. Unwired LocationAPI (Asia-Pacific endpoint) uses:
+configured. Keep cell-location configuration in `.runtime.env`, independently
+from administrator authentication in `.auth.env`. Start with:
 
 ```bash
-export CELL_GEOLOCATION_PROVIDER=unwired
-export UNWIRED_LOCATION_API_TOKEN='your-server-side-token'
+cp -n runtime.env.example .runtime.env
+chmod 600 .runtime.env
+```
+
+Unwired LocationAPI (Asia-Pacific endpoint) uses:
+
+```text
+CELL_GEOLOCATION_PROVIDER=unwired
+UNWIRED_LOCATION_API_TOKEN='your-server-side-token'
 ```
 
 Google compatibility remains available:
 
-```bash
-export CELL_GEOLOCATION_PROVIDER=google
-export GOOGLE_GEOLOCATION_API_KEY='your-server-side-key'
+```text
+CELL_GEOLOCATION_PROVIDER=google
+GOOGLE_GEOLOCATION_API_KEY='your-server-side-key'
 ```
 
 `CELL_GEOLOCATION_API_KEY` is accepted as a Google-key alias. Provider secrets
@@ -68,6 +78,22 @@ minutes; Unwired results are cached for one hour by default to protect a small
 developer quota. A changed serving-cell identity bypasses the old cache; a
 volatile neighbor-cell scan does not. `CELL_LOCATION_CACHE_SECONDS` can override either default
 with a value from 30 to 86400 seconds.
+
+Generate or rotate administrator credentials without touching runtime
+configuration:
+
+```bash
+python3.8 auth.py --generate --username admin --output .auth.env
+python3.8 start_server.py --check
+nohup python3.8 -u start_server.py > server.log 2>&1 &
+```
+
+`auth.py --output` atomically replaces only `APP_AUTH_USERNAME`,
+`APP_AUTH_PASSWORD_HASH`, and `APP_AUTH_SECRET`; all other existing entries
+are preserved for migration safety. `start_server.py` parses `.auth.env` and
+`.runtime.env` without executing shell code, hides all credential values, and
+supports existing `nohup env KEY=value ...` runtime overrides. Do not redirect
+the authentication generator with `> .auth.env`.
 
 `/ws/control` accepts the existing movement commands plus an acknowledged AP
 stream command:
@@ -93,6 +119,22 @@ Allowed FPS values are `5`, `8`, `15`, `20`, `30`; allowed resolutions are
 `resolution`, `width`, `height`, `request_id`, and `error`. The JPEG receiver
 accepts bounded frames up to 512 KiB so FHD frames are not rejected by the old
 VGA-oriented 256 KiB ceiling.
+
+Robot chassis controls use the typed `robot_control` command. The backend
+rejects unknown controls, floats, and boolean values in numeric fields before
+they reach the ESP32:
+
+```json
+{"type":"command_request","requestId":"height-1","cmd":"robot_control","params":{"control":"body_height","value":20}}
+```
+
+Allowed controls are `body_height` (integer `-30..70`), `speed_percent`
+(integer `30..100`), and boolean `terrain`, `autonomous`, and `radar`.
+Commands are forwarded as `ESCTL/1` with the same per-device `control_seq`
+used by directional PS2 commands. Device telemetry may publish a root-level
+`robot_control` object containing `body_height`, `speed_percent`, `terrain`,
+`autonomous`, `radar`, and `radar_ready`; it is exposed in both
+`device_state.robot_control` and `/api/device/status`, never in sensor values.
 
 A device is online while a validated ESJP frame has been received during the
 last 15 seconds. ESJP frames require matching length, version-specific chunk

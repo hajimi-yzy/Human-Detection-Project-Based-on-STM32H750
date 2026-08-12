@@ -1,16 +1,20 @@
 """Validated unified telemetry UDP receiver and legacy BW21 control return path."""
 
 import asyncio
+import base64
 import copy
 import json
 import math
 import os
+import queue
 import socket
 import threading
 import time
 
 from ws_gps import broadcast_gps_data
 from ws_sensor import broadcast_sensor_data
+from event_store import event_journal
+from mjpeg_server import get_latest_jpeg
 
 
 TELEMETRY_OFFLINE_SECONDS = float(os.getenv("TELEMETRY_OFFLINE_SECONDS", "5"))
@@ -50,6 +54,10 @@ VIDEO_RESOLUTIONS = {
     "1280x720": (1280, 720),
     "1920x1080": (1920, 1080),
 }
+ROBOT_CONTROL_BOOLEAN_FIELDS = frozenset({"terrain", "autonomous", "radar", "radar_ready"})
+ROBOT_CONTROL_COMMANDS = frozenset({
+    "body_height", "speed_percent", "terrain", "autonomous", "radar",
+})
 
 
 def _empty_sensor(online=False):
@@ -109,6 +117,21 @@ def _empty_wifi_sta_state():
     }
 
 
+def _empty_robot_control_state():
+    return {
+        "device_id": None,
+        "boot_id": None,
+        "supported": None,
+        "body_height": None,
+        "speed_percent": None,
+        "terrain": None,
+        "autonomous": None,
+        "radar": None,
+        "radar_ready": None,
+        "received_at": None,
+    }
+
+
 _sensor_data = _empty_sensor()
 _gps_data = _empty_gps()
 _bw21_addr = None
@@ -160,10 +183,205 @@ _video_fps_state = {
     "received_at": None,
 }
 _wifi_sta_state = _empty_wifi_sta_state()
+_robot_control_state = _empty_robot_control_state()
 _last_sequence = {}
 _control_sequences = {}
 _sock = None
 _state_lock = threading.Lock()
+_alarm_state_lock = threading.Lock()
+_alarm_state = {}
+_alarm_event_queue = queue.Queue(maxsize=32)
+_alarm_worker_started = False
+_alarm_worker_lock = threading.Lock()
+
+
+def _alarm_event_worker():
+    while True:
+        packet, event_type, received_ms = _alarm_event_queue.get()
+        try:
+            _persist_alarm_event(packet, event_type, received_ms)
+        except (OSError, ValueError) as error:
+            print(f"[EVENTS] failed to record {event_type}: {error}", flush=True)
+        except Exception as error:
+            print(f"[EVENTS] unexpected {event_type} record failure: {error}", flush=True)
+        finally:
+            _alarm_event_queue.task_done()
+
+
+def _ensure_alarm_worker():
+    global _alarm_worker_started
+    if _alarm_worker_started:
+        return
+    with _alarm_worker_lock:
+        if _alarm_worker_started:
+            return
+        threading.Thread(
+            target=_alarm_event_worker,
+            name="alarm-event-writer",
+            daemon=True,
+        ).start()
+        _alarm_worker_started = True
+
+
+def _enqueue_alarm_event(packet, event_type, received_ms):
+    _ensure_alarm_worker()
+    job = (copy.deepcopy(packet), event_type, received_ms)
+    try:
+        _alarm_event_queue.put_nowait(job)
+        return True
+    except queue.Full:
+        # Alarm history is safety-relevant. If the bounded queue is saturated,
+        # persist this rare overflow synchronously instead of silently losing it.
+        print("[EVENTS] writer queue full; recording alarm synchronously", flush=True)
+        _persist_alarm_event(*job)
+        return True
+
+
+def wait_for_alarm_events(timeout=5.0):
+    """Wait until every queued alarm event has finished persisting.
+
+    Queue.join() has no timeout on the Python version used by the deployed
+    server. This mirrors its condition wait so shutdown can report a bounded
+    failure instead of either dropping the last event or hanging forever.
+    """
+    if timeout is None:
+        _alarm_event_queue.join()
+        return True
+    try:
+        timeout = max(0.0, float(timeout))
+    except (TypeError, ValueError):
+        return False
+    deadline = time.monotonic() + timeout
+    with _alarm_event_queue.all_tasks_done:
+        while _alarm_event_queue.unfinished_tasks:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            _alarm_event_queue.all_tasks_done.wait(remaining)
+    return True
+
+
+def _alarm_boolean(value):
+    if value is True or (isinstance(value, int) and not isinstance(value, bool) and value == 1):
+        return True
+    if value is False or (isinstance(value, int) and not isinstance(value, bool) and value == 0):
+        return False
+    return None
+
+
+def _alarm_event_key(packet, event_type, received_ms):
+    device_id = packet.get("device_id") or "unknown"
+    boot_id = packet.get("boot_id") or "unknown"
+    sequence = packet.get("seq")
+    if isinstance(sequence, int) and not isinstance(sequence, bool):
+        return f"telemetry:{device_id}:{boot_id}:{sequence}:{event_type}"
+    return f"telemetry:{device_id}:{boot_id}:received:{received_ms}:{event_type}"
+
+
+def _alarm_location(packet):
+    gps = packet.get("gps")
+    if not isinstance(gps, dict):
+        return None
+    lat = gps.get("lat")
+    lng = gps.get("lng")
+    if (not isinstance(lat, (int, float)) or isinstance(lat, bool)
+            or not math.isfinite(lat) or not -90 <= lat <= 90
+            or not isinstance(lng, (int, float)) or isinstance(lng, bool)
+            or not math.isfinite(lng) or not -180 <= lng <= 180):
+        return None
+    return {"lat": float(lat), "lng": float(lng), "source": "gps"}
+
+
+def _survivor_snapshot():
+    frame_id, frame, metadata = get_latest_jpeg()
+    if frame is None:
+        return {
+            "snapshotStatus": "error",
+            "snapshotData": None,
+            "frameId": None,
+            "frameSequence": None,
+        }
+    encoded = base64.b64encode(frame).decode("ascii")
+    return {
+        "snapshotStatus": "ready",
+        "snapshotData": f"data:image/jpeg;base64,{encoded}",
+        "frameId": frame_id,
+        "frameSequence": metadata.get("frame_seq"),
+    }
+
+
+def _persist_alarm_event(packet, event_type, received_ms):
+    device_id = packet.get("device_id") or "unknown"
+    event = {
+        "id": f"alarm-{event_type}-{device_id}-{received_ms}",
+        "type": event_type,
+        "timestamp": received_ms,
+        "deviceId": device_id,
+        "bootId": packet.get("boot_id"),
+        "sequence": packet.get("seq"),
+        "dedupeKey": _alarm_event_key(packet, event_type, received_ms),
+        "success": True,
+        "operation": "识别到疑似幸存者" if event_type == "survivor" else "可燃气体超限",
+        "message": "已保存识别时视频截图" if event_type == "survivor" else "检测到可燃气体报警信号",
+        "location": _alarm_location(packet),
+        "gas": copy.deepcopy(packet.get("sensor", {}).get("gas")) if event_type == "gas" else None,
+        "snapshotStatus": "none",
+        "snapshotData": None,
+    }
+    if event_type == "survivor":
+        event.update(_survivor_snapshot())
+    return event_journal.upsert(event)
+
+
+def _record_alarm_edges(packet, received_at=None, persist_async=False):
+    """Persist alarm rising edges even when no web, APP, or EXE is online."""
+    if not packet or packet.get("status_only") or not isinstance(packet.get("sensor"), dict):
+        return []
+    sensor = packet["sensor"]
+    person = _alarm_boolean(sensor.get("person_detected"))
+    gas_value = sensor.get("gas")
+    gas = _alarm_boolean(gas_value.get("alarm")) if isinstance(gas_value, dict) else _alarm_boolean(gas_value)
+    if person is None and gas is None:
+        return []
+
+    received_at = time.time() if received_at is None else received_at
+    received_ms = int(round(received_at * 1000))
+    device_id = packet.get("device_id") or "unknown"
+    boot_id = packet.get("boot_id") or "unknown"
+    state_key = (device_id, boot_id)
+
+    with _alarm_state_lock:
+        state = _alarm_state.setdefault(state_key, {
+            "person": False,
+            "gas": False,
+        })
+        events = []
+        if person is False:
+            state["person"] = False
+        if gas is False:
+            state["gas"] = False
+        if gas is True and not state["gas"]:
+            state["gas"] = True
+            events.append("gas")
+        if person is True and not state["person"]:
+            state["person"] = True
+            events.append("survivor")
+        if len(_alarm_state) > 128:
+            current = _alarm_state[state_key]
+            _alarm_state.clear()
+            _alarm_state[state_key] = current
+
+    saved = []
+    for event_type in events:
+        try:
+            if persist_async:
+                _enqueue_alarm_event(packet, event_type, received_ms)
+                saved.append(event_type)
+            else:
+                saved.append(_persist_alarm_event(packet, event_type, received_ms))
+        except (OSError, ValueError) as error:
+            print(f"[EVENTS] failed to record {event_type}: {error}", flush=True)
+    return saved
 
 
 def _uint32_is_newer(current, previous):
@@ -288,6 +506,18 @@ def get_wifi_sta_state():
         return state
 
 
+def get_robot_control_state():
+    with _state_lock:
+        state = copy.deepcopy(_robot_control_state)
+        state["device_id"] = state.get("device_id") or _esp_meta.get("device_id")
+        state["boot_id"] = state.get("boot_id") or _esp_meta.get("boot_id")
+        state["online"] = (
+            _telemetry_last_seen > 0
+            and time.monotonic() - _telemetry_last_seen <= TELEMETRY_OFFLINE_SECONDS
+        )
+        return state
+
+
 def get_control_state():
     with _state_lock:
         online = (
@@ -302,6 +532,7 @@ def get_control_state():
             "modem_4g": copy.deepcopy(_modem_4g_state),
             "video_fps": copy.deepcopy(_video_fps_state),
             "wifi_sta": copy.deepcopy(_wifi_sta_state),
+            "robot_control": copy.deepcopy(_robot_control_state),
         }
 
 
@@ -544,6 +775,32 @@ def _normalize_video_fps(value, fallback_request_id=None):
     }
 
 
+def _normalize_robot_control(value):
+    """Whitelist robot motion-control telemetry without mixing it into sensors."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        return False
+    body_height = value.get("body_height")
+    speed_percent = value.get("speed_percent")
+    if not _bounded_int(body_height, -30, 70):
+        return False
+    if not _bounded_int(speed_percent, 30, 100):
+        return False
+    normalized = {
+        "supported": True,
+        "body_height": body_height,
+        "speed_percent": speed_percent,
+    }
+    for field in ROBOT_CONTROL_BOOLEAN_FIELDS:
+        field_value = value.get(field)
+        if (not isinstance(field_value, bool)
+                and not _bounded_int(field_value, 0, 1)):
+            return False
+        normalized[field] = bool(field_value)
+    return normalized
+
+
 def _normalize_wifi_network(value):
     if not isinstance(value, dict):
         return None
@@ -675,6 +932,9 @@ def _normalize_packet(parsed):
         )
         if wifi_sta is False:
             return None
+        robot_control = _normalize_robot_control(parsed.get("robot_control"))
+        if robot_control is False:
+            return None
 
         # Heartbeats identify the ESP/L610 path. They deliberately carry no
         # STM32 measurements and therefore never overwrite the last data.
@@ -692,12 +952,13 @@ def _normalize_packet(parsed):
                 "modem_4g": modem_4g,
                 "video_fps": video_fps,
                 "wifi_sta": wifi_sta,
+                "robot_control": robot_control,
                 "legacy": False,
             }
 
         if parsed.get("kind") in ("control_state", "status"):
             if (ap_stream is None and modem_4g is None and video_fps is None
-                    and wifi_sta is None):
+                    and wifi_sta is None and robot_control is None):
                 return None
             return {
                 "device_id": device_id,
@@ -712,6 +973,7 @@ def _normalize_packet(parsed):
                 "modem_4g": modem_4g,
                 "video_fps": video_fps,
                 "wifi_sta": wifi_sta,
+                "robot_control": robot_control,
                 "legacy": False,
             }
 
@@ -747,6 +1009,7 @@ def _normalize_packet(parsed):
             "modem_4g": modem_4g,
             "video_fps": video_fps,
             "wifi_sta": wifi_sta,
+            "robot_control": robot_control,
             "legacy": False,
         }
 
@@ -778,6 +1041,7 @@ def _normalize_packet(parsed):
         "modem_4g": None,
         "video_fps": None,
         "wifi_sta": None,
+        "robot_control": None,
         "legacy": True,
     }
 
@@ -828,6 +1092,25 @@ def _prepare_command_payload(cmd_dict, device_id=None, boot_id=None):
             return None
         payload["control_seq"] = _next_control_sequence(device_id)
         payload["params"] = {"button": button, "state": state}
+        return payload
+    if command == "robot_control":
+        control = cmd_dict.get("control")
+        value = cmd_dict.get("value")
+        if control not in ROBOT_CONTROL_COMMANDS:
+            return None
+        if control == "body_height":
+            valid = _bounded_int(value, -30, 70)
+        elif control == "speed_percent":
+            valid = _bounded_int(value, 30, 100)
+        else:
+            valid = isinstance(value, bool)
+        if not valid:
+            return None
+        payload["control_seq"] = _next_control_sequence(device_id)
+        payload["params"] = {
+            "control": control,
+            "value": int(value) if isinstance(value, bool) else value,
+        }
         return payload
     if command == "modem_4g":
         action = cmd_dict.get("action")
@@ -906,7 +1189,7 @@ def send_command_to_bw21(cmd_dict):
         freshness_limit = (
             TELEMETRY_OFFLINE_SECONDS
             if cmd_dict.get("cmd") in (
-                "ap_stream", "ps2_button", "modem_4g", "video_fps", "wifi_sta",
+                "ap_stream", "ps2_button", "robot_control", "modem_4g", "video_fps", "wifi_sta",
             )
             else BW21_ADDRESS_TTL_SECONDS
         )
@@ -958,7 +1241,7 @@ def _schedule_ap_stream_broadcast(loop, callback, state):
 def _udp_sensor_thread(port, loop, stop_event, ap_stream_callback=None):
     global _sensor_data, _gps_data, _bw21_addr, _telemetry_last_seen, _data_last_seen
     global _esp_meta, _ap_stream_state, _modem_4g_state, _video_fps_state
-    global _wifi_sta_state, _sock
+    global _wifi_sta_state, _robot_control_state, _sock
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(('0.0.0.0', port))
@@ -1066,10 +1349,18 @@ def _udp_sensor_thread(port, loop, stop_event, ap_stream_callback=None):
                             **packet["wifi_sta"],
                             "received_at": now_wall,
                         }
+                    if packet.get("robot_control") is not None:
+                        _robot_control_state = {
+                            "device_id": packet["device_id"],
+                            "boot_id": packet["boot_id"],
+                            **packet["robot_control"],
+                            "received_at": now_wall,
+                        }
                     if (packet.get("ap_stream") is not None
                             or packet.get("modem_4g") is not None
                             or packet.get("video_fps") is not None
-                            or packet.get("wifi_sta") is not None):
+                            or packet.get("wifi_sta") is not None
+                            or packet.get("robot_control") is not None):
                         control_snapshot = {
                             "device_id": packet["device_id"],
                             "boot_id": packet["boot_id"],
@@ -1078,11 +1369,13 @@ def _udp_sensor_thread(port, loop, stop_event, ap_stream_callback=None):
                             "modem_4g": copy.deepcopy(_modem_4g_state),
                             "video_fps": copy.deepcopy(_video_fps_state),
                             "wifi_sta": copy.deepcopy(_wifi_sta_state),
+                            "robot_control": copy.deepcopy(_robot_control_state),
                         }
                     _bw21_addr = addr
                     _telemetry_last_seen = time.monotonic()
                     sensor_snapshot, gps_snapshot = _snapshot_locked(_telemetry_last_seen)
 
+                _record_alarm_edges(packet, now_wall, persist_async=True)
                 _schedule_broadcast(loop, sensor_snapshot, gps_snapshot)
                 if control_snapshot is not None:
                     _schedule_ap_stream_broadcast(
@@ -1115,6 +1408,7 @@ def _udp_sensor_thread(port, loop, stop_event, ap_stream_callback=None):
                         "modem_4g": copy.deepcopy(_modem_4g_state),
                         "video_fps": copy.deepcopy(_video_fps_state),
                         "wifi_sta": copy.deepcopy(_wifi_sta_state),
+                        "robot_control": copy.deepcopy(_robot_control_state),
                     }
                 _schedule_ap_stream_broadcast(
                     loop, ap_stream_callback, control_snapshot
@@ -1149,6 +1443,7 @@ def _udp_sensor_thread(port, loop, stop_event, ap_stream_callback=None):
                 "received_at": None,
             }
             _wifi_sta_state = _empty_wifi_sta_state()
+            _robot_control_state = _empty_robot_control_state()
         sock.close()
         _schedule_broadcast(loop, _empty_sensor(), _empty_gps())
         _schedule_ap_stream_broadcast(
@@ -1160,6 +1455,7 @@ def _udp_sensor_thread(port, loop, stop_event, ap_stream_callback=None):
                 "modem_4g": copy.deepcopy(_modem_4g_state),
                 "video_fps": copy.deepcopy(_video_fps_state),
                 "wifi_sta": copy.deepcopy(_wifi_sta_state),
+                "robot_control": copy.deepcopy(_robot_control_state),
             }
         )
         print(

@@ -8,6 +8,7 @@ import time
 import aiohttp
 from aiohttp import web
 
+from auth import AuthManager, LoginRateLimiter
 from device_registry import device_registry
 from event_store import event_journal
 from mjpeg_server import get_latest_jpeg
@@ -15,6 +16,7 @@ from udp_sensor_receiver import (
     get_ap_stream_state,
     get_gps_data,
     get_modem_4g_state,
+    get_robot_control_state,
     get_sensor_data,
     get_video_fps_state,
     get_wifi_sta_state,
@@ -29,11 +31,14 @@ UNWIRED_CELL_LOCATION_CACHE_SECONDS = 3600
 CELL_LOCATION_STALE_SECONDS = 7 * 24 * 60 * 60
 JOURNAL_CELL_LOCATION_MAX_AGE_MS = 24 * 60 * 60 * 1000
 UNWIRED_LOCATION_API_URL = 'https://ap1.unwiredlabs.com/v2/process'
+_login_rate_limiter = LoginRateLimiter()
 
 
 def setup_api_routes(app):
     app.router.add_options('/api/{tail:.*}', api_options)
     app.router.add_post('/api/auth/login', api_login)
+    app.router.add_get('/api/auth/session', api_auth_session)
+    app.router.add_post('/api/auth/realtime-ticket', api_realtime_ticket)
     app.router.add_get('/api/video/stream', api_video_stream_info)
     app.router.add_get('/api/video/snapshot', api_video_snapshot)
     app.router.add_get('/api/device/status', api_device_status)
@@ -61,12 +66,81 @@ async def api_login(request):
 
     username = body.get('username', '')
     password = body.get('password', '')
-    if username == 'demo' and password == 'CHANGE_ME_ADMIN_PASSWORD':
-        return web.json_response({
-            'code': 200,
-            'data': {'token': 'CHANGE_ME_DEMO_TOKEN', 'username': username},
-        })
+    if not isinstance(username, str) or not isinstance(password, str):
+        return web.json_response(
+            {'code': 400, 'message': 'invalid_credentials_format'}, status=400
+        )
+    if not username or len(username) > 64 or not password or len(password) > 256:
+        return web.json_response(
+            {'code': 400, 'message': 'invalid_credentials_format'}, status=400
+        )
+
+    manager = AuthManager.from_env()
+    if not manager.configured:
+        return web.json_response(
+            {'code': 503, 'message': 'auth_not_configured'}, status=503
+        )
+
+    client = request.remote or 'unknown'
+    if _login_rate_limiter.blocked(client):
+        return web.json_response(
+            {'code': 429, 'message': 'too_many_login_attempts'}, status=429
+        )
+
+    result = manager.authenticate(username, password)
+    if result is not None:
+        _login_rate_limiter.clear(client)
+        return web.json_response({'code': 200, 'data': result})
+
+    _login_rate_limiter.record_failure(client)
     return web.json_response({'code': 401, 'message': 'Invalid username or password'}, status=401)
+
+
+def _bearer_token(request):
+    value = request.headers.get('Authorization', '')
+    prefix = 'Bearer '
+    if not value.startswith(prefix):
+        return None
+    return value[len(prefix):].strip()
+
+
+async def api_auth_session(request):
+    manager = AuthManager.from_env()
+    if not manager.configured:
+        return web.json_response(
+            {'code': 503, 'message': 'auth_not_configured'}, status=503
+        )
+    claims = manager.verify_token(_bearer_token(request))
+    if claims is None:
+        return web.json_response(
+            {'code': 401, 'message': 'invalid_or_expired_token'}, status=401
+        )
+    return web.json_response({
+        'code': 200,
+        'data': {
+            'username': claims['sub'],
+            'issued_at': claims['iat'],
+            'expires_at': claims['exp'],
+        },
+    })
+
+
+async def api_realtime_ticket(request):
+    """Exchange a valid access session for a short realtime handshake ticket."""
+    manager = AuthManager.from_env()
+    if not manager.configured:
+        return web.json_response(
+            {'code': 503, 'message': 'auth_not_configured'}, status=503
+        )
+    claims = request.get('auth_claims')
+    if not isinstance(claims, dict) or claims.get('sub') != manager.username:
+        return web.json_response(
+            {'code': 401, 'message': 'invalid_or_expired_token'}, status=401
+        )
+    return web.json_response(
+        {'code': 200, 'data': manager.issue_realtime_ticket()},
+        headers={'Cache-Control': 'no-store'},
+    )
 
 
 def _external_schemes(request):
@@ -144,6 +218,7 @@ async def api_device_status(request):
             'modem_4g': get_modem_4g_state(),
             'video_fps': get_video_fps_state(),
             'wifi_sta': get_wifi_sta_state(),
+            'robot_control': get_robot_control_state(),
             'timestamp': time.time(),
         },
     })

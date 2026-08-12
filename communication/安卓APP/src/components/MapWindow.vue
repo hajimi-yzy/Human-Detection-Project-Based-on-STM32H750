@@ -40,7 +40,23 @@
         <span>卫星:{{ liveGpsPosition?.satellites ?? 'NA' }}</span>
       </div>
 
-      <div ref="mapContainer" class="flex-1 min-h-0 rounded-lg overflow-hidden"></div>
+      <div class="map-stage flex-1 min-h-0">
+        <div ref="mapContainer" class="map-canvas h-full rounded-lg overflow-hidden"></div>
+        <button
+          v-if="compact"
+          class="compact-location-refresh"
+          :class="{ spinning: cellLocating || compactRefreshing }"
+          type="button"
+          :disabled="cellLocating || compactRefreshing || deviceOnline !== true"
+          aria-label="刷新机器人位置"
+          title="刷新位置"
+          @click.stop="handleCompactRefresh"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 11a8.1 8.1 0 0 0-14.2-4.1L3.5 9.2M4 4.8v4.4h4.4M4 13a8.1 8.1 0 0 0 14.2 4.1l2.3-2.3M20 19.2v-4.4h-4.4" />
+          </svg>
+        </button>
+      </div>
 
       <div v-if="!compact" class="location-values flex-shrink-0">
         <span>经度:{{ formatCoordinate(displayPosition?.lng) }}</span>
@@ -53,15 +69,14 @@
 </template>
 
 <script setup>
-import { computed, ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import MacWindow from './MacWindow.vue'
 import cfg from '@/config/config'
-import { fetchLocationLatest } from '@/api'
 import { useDraggable } from '@/composables/useDraggable'
 import { useResizable } from '@/composables/useResizable'
-import { useGpsStore } from '@/composables/useGpsStore'
-import { useControlChannel } from '@/composables/useControlChannel'
+import { useLocationStore } from '@/composables/useLocationStore'
+import { hasValidLocationCoordinates } from '@/composables/locationState'
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
 import markerIcon from 'leaflet/dist/images/marker-icon.png'
 import markerShadow from 'leaflet/dist/images/marker-shadow.png'
@@ -79,6 +94,7 @@ const props = defineProps({
   resizable: { type: Boolean, default: true },
   embedded: { type: Boolean, default: false },
   compact: { type: Boolean, default: false },
+  active: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['close', 'minimize', 'drag-end', 'resize-end'])
@@ -91,26 +107,30 @@ function handleDragStart(e) { if (props.draggable) onPointerDown(e) }
 const { w, h, resizeHandlers, setSize } = useResizable(360, 280, props.initialW, props.initialH, onResizeEnd, dragState)
 
 function invalidateSize() {
-  requestAnimationFrame(() => map?.invalidateSize())
+  scheduleMapLayout()
 }
 
-defineExpose({ setPosition, setSize, invalidateSize, x, y, w, h })
+function recenterAfterLayout() {
+  scheduleMapLayout({ recenter: true })
+}
 
-const { online: gpsOnline, position } = useGpsStore()
+defineExpose({ setPosition, setSize, invalidateSize, recenterAfterLayout, x, y, w, h })
+
 const {
   deviceOnline,
-  modem4g,
-  modemRequest,
-  requestModem4g,
-} = useControlChannel()
-const cellEnabled = ref(false)
-const cellLocating = ref(false)
-const cellLocation = ref(null)
-const cellError = ref('')
-const validation = ref(null)
-let cellRefreshTimer = null
-let cellRefreshGeneration = 0
-let lastCellQueryAt = 0
+  cellEnabled,
+  cellLocating,
+  cellLocation,
+  cellError,
+  validation,
+  liveGpsPosition,
+  displayPosition,
+  trajectory,
+  refreshLocation,
+  toggleCellLocation,
+} = useLocationStore()
+
+const compactRefreshing = ref(false)
 
 const cellErrorMessages = {
   cell_geolocation_unreachable: '定位服务暂时不可达',
@@ -124,33 +144,20 @@ const cellErrorMessages = {
   device_offline: '机器人未连接',
 }
 
-const liveGpsPosition = computed(() => {
-  const point = position.value
-  if (!gpsOnline.value || !validCoordinates(point)) return null
-  return { ...point, source: 'gps', accuracy: null }
-})
-const displayPosition = computed(() => {
-  if (liveGpsPosition.value) return liveGpsPosition.value
-  if (deviceOnline.value === true && cellEnabled.value && validCoordinates(cellLocation.value)) {
-    return {
-      ...cellLocation.value,
-      source: 'cell',
-      speed: null,
-      satellites: null,
-    }
-  }
-  return null
-})
 const locationStatus = computed(() => {
   if (liveGpsPosition.value) return 'GPS 定位在线'
-  if (displayPosition.value?.source === 'cell') return '基站定位在线'
+  if (displayPosition.value?.source === 'cell') {
+    return deviceOnline.value === true ? '基站定位在线' : '上次基站定位'
+  }
   return '暂无定位'
 })
+
 const sourceText = computed(() => {
   if (liveGpsPosition.value) return cellEnabled.value ? '位置来源：GPS（基站校验）' : '位置来源：GPS'
   if (displayPosition.value?.source === 'cell') return '位置来源：基站定位'
   return '位置来源：NA'
 })
+
 const validationText = computed(() => {
   if (cellLocating.value) return '正在获取基站位置…'
   if (cellLocation.value?.stale) {
@@ -160,9 +167,7 @@ const validationText = computed(() => {
       : ''
     return `定位服务暂不可达，显示上次基站结果${ageText}`
   }
-  if (cellError.value) {
-    return `基站定位失败：${cellErrorMessages[cellError.value] || cellError.value}`
-  }
+  if (cellError.value) return `基站定位失败：${cellErrorMessages[cellError.value] || cellError.value}`
   if (!cellLocation.value) return '尚无基站定位结果'
   if (!liveGpsPosition.value) return `基站精度半径约 ${formatAccuracy(cellLocation.value.accuracy)}`
   if (!validation.value) return 'GPS 为主，等待基站校验'
@@ -175,14 +180,6 @@ const validationText = computed(() => {
     : `GPS 为主 · 与基站结果相差 ${distance}`
 })
 
-function validCoordinates(point) {
-  return point
-    && Number.isFinite(point.lat)
-    && Number.isFinite(point.lng)
-    && point.lat >= -90 && point.lat <= 90
-    && point.lng >= -180 && point.lng <= 180
-}
-
 function formatCoordinate(value) {
   return Number.isFinite(value) ? value.toFixed(6) : 'NA'
 }
@@ -191,87 +188,67 @@ function formatAccuracy(value) {
   return Number.isFinite(value) ? `${Math.round(value)}m` : 'NA'
 }
 
-function clearCellRefreshTimer() {
-  if (!cellRefreshTimer) return
-  clearInterval(cellRefreshTimer)
-  cellRefreshTimer = null
-}
-
-function hasServingCell() {
-  return Array.isArray(modem4g.value?.cells)
-    && modem4g.value.cells.some((cell) => cell?.serving === true && cell?.cell_id)
-}
-
-function ensureServingCell() {
-  if (hasServingCell()) return true
-  const now = Date.now()
-  if (!modemRequest.value.pending && now - lastCellQueryAt >= 30000) {
-    const requestId = requestModem4g(
-      { action: 'query' },
-      '获取基站定位服务小区',
-      false,
-    )
-    if (requestId) lastCellQueryAt = now
-  }
-  cellError.value = modemRequest.value.pending
-    ? (modemRequest.value.action === 'query' ? '正在获取服务小区信息' : '等待 4G 管理操作完成')
-    : '等待服务小区 ID'
-  return false
-}
-
-async function refreshCellLocation() {
-  if (!cellEnabled.value || deviceOnline.value !== true || cellLocating.value) return
-  if (!ensureServingCell()) return
-  const generation = cellRefreshGeneration
-  cellLocating.value = true
-  try {
-    const response = await fetchLocationLatest(true)
-    if (generation !== cellRefreshGeneration || !cellEnabled.value || deviceOnline.value !== true) return
-    const payload = response?.data || {}
-    cellLocation.value = validCoordinates(payload.cell) ? payload.cell : null
-    validation.value = payload.validation && typeof payload.validation === 'object'
-      ? payload.validation
-      : null
-    cellError.value = payload.cell_error || ''
-  } catch (error) {
-    if (generation === cellRefreshGeneration && cellEnabled.value && deviceOnline.value === true) {
-      cellLocation.value = null
-      cellError.value = error?.message || '请求失败'
-      validation.value = null
-    }
-  } finally {
-    const retryCurrentGeneration = generation !== cellRefreshGeneration
-      && cellEnabled.value
-      && deviceOnline.value === true
-    cellLocating.value = false
-    if (retryCurrentGeneration) queueMicrotask(() => { void refreshCellLocation() })
-  }
-}
-
-function toggleCellLocation() {
-  cellEnabled.value = !cellEnabled.value
-  cellRefreshGeneration += 1
-  clearCellRefreshTimer()
-  if (cellEnabled.value) {
-    void refreshCellLocation()
-    cellRefreshTimer = setInterval(refreshCellLocation, 30000)
-  } else {
-    cellLocation.value = null
-    validation.value = null
-    cellError.value = ''
-  }
-}
-
 const mapContainer = ref(null)
 let map = null
 let marker = null
-let pathLine = []
 let pathPolyline = null
 let resizeObserver = null
 let robotIcon = null
 let primaryTiles = null
 let fallbackTiles = null
 let primaryTileErrors = 0
+let primaryTileLoaded = false
+let fallbackTilesActive = false
+let tileWatchdog = null
+let layoutFrame = null
+let settledLayoutFrame = null
+let lastRenderedLatLng = null
+
+function clearTileWatchdog() {
+  if (!tileWatchdog) return
+  clearTimeout(tileWatchdog)
+  tileWatchdog = null
+}
+
+function activateFallbackTiles() {
+  if (fallbackTilesActive || !map || !fallbackTiles) return
+  fallbackTilesActive = true
+  clearTileWatchdog()
+  if (primaryTiles && map.hasLayer(primaryTiles)) map.removeLayer(primaryTiles)
+  fallbackTiles.addTo(map)
+}
+
+function startTileWatchdog() {
+  clearTileWatchdog()
+  if (primaryTileLoaded || fallbackTilesActive) return
+  tileWatchdog = setTimeout(activateFallbackTiles, 6000)
+}
+
+function cancelScheduledLayout() {
+  if (layoutFrame != null) cancelAnimationFrame(layoutFrame)
+  if (settledLayoutFrame != null) cancelAnimationFrame(settledLayoutFrame)
+  layoutFrame = null
+  settledLayoutFrame = null
+}
+
+function scheduleMapLayout({ recenter = false } = {}) {
+  cancelScheduledLayout()
+  layoutFrame = requestAnimationFrame(() => {
+    layoutFrame = null
+    settledLayoutFrame = requestAnimationFrame(() => {
+      settledLayoutFrame = null
+      if (!map || !mapContainer.value) return
+      if (mapContainer.value.clientWidth <= 0 || mapContainer.value.clientHeight <= 0) return
+      map.invalidateSize({ pan: false, animate: false })
+      const point = displayPosition.value
+      if (!recenter || !props.active || !props.visible || !hasValidLocationCoordinates(point)) return
+      updateMarker(point, false, false)
+      map.stop()
+      map.setView([point.lat, point.lng], map.getZoom(), { animate: false })
+      lastRenderedLatLng = [point.lat, point.lng]
+    })
+  })
+}
 
 onMounted(async () => {
   await nextTick()
@@ -288,80 +265,97 @@ onMounted(async () => {
     scrollWheelZoom: !props.compact,
     touchZoom: true,
   })
-  primaryTiles = L.tileLayer(
-    cfg.MAP_TILE_URL,
-    {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors',
-      className: 'standard-map-tiles',
-    },
-  )
-  fallbackTiles = L.tileLayer(
-    'https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',
-    {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors, Tiles style by HOT',
-      className: 'standard-map-tiles',
-    },
-  )
+  const tileOptions = {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap contributors',
+    className: 'standard-map-tiles',
+    keepBuffer: props.compact ? 0 : 1,
+    updateWhenIdle: props.compact,
+  }
+  primaryTiles = L.tileLayer(cfg.MAP_TILE_URL, {
+    ...tileOptions,
+    attribution: '&copy; OpenStreetMap contributors, Tiles style by HOT',
+  })
+  fallbackTiles = L.tileLayer(cfg.MAP_TILE_FALLBACK_URL, tileOptions)
+  primaryTiles.on('loading', startTileWatchdog)
+  primaryTiles.on('tileload', () => {
+    primaryTileLoaded = true
+    primaryTileErrors = 0
+    clearTileWatchdog()
+  })
   primaryTiles.on('tileerror', () => {
     primaryTileErrors += 1
-    if (primaryTileErrors < 3 || !map?.hasLayer(primaryTiles)) return
-    map.removeLayer(primaryTiles)
-    fallbackTiles.addTo(map)
+    if (!primaryTileLoaded || primaryTileErrors >= 3) activateFallbackTiles()
   })
   primaryTiles.addTo(map)
-  pathPolyline = L.polyline([], { color: '#007aff', weight: 3, opacity: 0.6 }).addTo(map)
-  resizeObserver = new ResizeObserver(() => map?.invalidateSize())
+  pathPolyline = L.polyline(trajectory.value, { color: '#007aff', weight: 3, opacity: 0.6 }).addTo(map)
+  resizeObserver = new ResizeObserver(() => {
+    scheduleMapLayout({ recenter: props.active && props.visible })
+  })
   resizeObserver.observe(mapContainer.value)
-  if (displayPosition.value) updateMarker(displayPosition.value)
+  if (displayPosition.value) updateMarker(displayPosition.value, false, false)
+  scheduleMapLayout({ recenter: true })
 })
 
 onUnmounted(() => {
-  clearCellRefreshTimer()
+  clearTileWatchdog()
+  cancelScheduledLayout()
   resizeObserver?.disconnect()
+  resizeObserver = null
   map?.remove()
+  map = null
+  marker = null
+  pathPolyline = null
 })
 
 watch(displayPosition, (point) => {
-  if (point) {
-    updateMarker(point)
-  } else {
-    removeLocation()
-  }
+  if (point) updateMarker(point)
+  else removeLocation()
 })
 
-watch(deviceOnline, (online) => {
-  if (online === true) {
-    if (cellEnabled.value) void refreshCellLocation()
-    return
-  }
-  cellRefreshGeneration += 1
-  cellLocation.value = null
-  validation.value = null
-  cellError.value = ''
+watch(trajectory, (points) => {
+  pathPolyline?.setLatLngs(points)
 })
 
 watch(
-  () => modem4g.value.cells,
-  () => {
-    if (cellEnabled.value && deviceOnline.value === true && hasServingCell()) {
-      cellError.value = ''
-      void refreshCellLocation()
-    }
+  () => props.active,
+  (active) => {
+    if (!active) return
+    scheduleMapLayout({ recenter: true })
   },
-  { deep: true },
+  { flush: 'post' },
 )
+
+watch(
+  () => props.visible,
+  (visible) => {
+    if (!visible) return
+    scheduleMapLayout({ recenter: true })
+  },
+  { flush: 'post' },
+)
+
+async function handleCompactRefresh() {
+  if (cellLocating.value || compactRefreshing.value || deviceOnline.value === false) return
+  compactRefreshing.value = true
+  try {
+    await refreshLocation({ queryServingCell: true })
+    await nextTick()
+    scheduleMapLayout({ recenter: true })
+  } finally {
+    compactRefreshing.value = false
+  }
+}
 
 function removeLocation() {
   marker?.remove()
   marker = null
-  pathLine = []
+  lastRenderedLatLng = null
   pathPolyline?.setLatLngs([])
 }
 
-function updateMarker(point) {
-  if (!map || !validCoordinates(point)) return
+function updateMarker(point, forceCenter = false, allowPan = true) {
+  if (!map || !hasValidLocationCoordinates(point)) return
   if (!robotIcon) {
     robotIcon = L.icon({
       iconUrl: '/retouch_2026060418314442.png',
@@ -376,20 +370,17 @@ function updateMarker(point) {
   }
 
   const latLng = [point.lat, point.lng]
+  const coordinatesChanged = !lastRenderedLatLng
+    || lastRenderedLatLng[0] !== latLng[0]
+    || lastRenderedLatLng[1] !== latLng[1]
   marker.setLatLng(latLng)
-  const lastPoint = pathLine.at(-1)
-  const duplicateCellFallback = point.source === 'cell'
-    && lastPoint
-    && lastPoint[0] === latLng[0]
-    && lastPoint[1] === latLng[1]
-  if (!duplicateCellFallback) {
-    pathLine.push(latLng)
-    if (pathLine.length > 100) pathLine.shift()
-    pathPolyline?.setLatLngs(pathLine)
-  }
+  pathPolyline?.setLatLngs(trajectory.value)
   const source = point.source === 'cell' ? '基站定位' : 'GPS'
-  if (!props.compact) marker.setPopupContent(`<b>🕷️</b> ${point.lat.toFixed(6)}, ${point.lng.toFixed(6)}<br>${source}`)
-  map.panTo(latLng, { animate: true, duration: 0.5 })
+  if (!props.compact) marker.setPopupContent(`<b>机器人</b> ${point.lat.toFixed(6)}, ${point.lng.toFixed(6)}<br>${source}`)
+  if (allowPan && (forceCenter || coordinatesChanged) && props.active && props.visible) {
+    map.panTo(latLng, { animate: true, duration: 0.5 })
+  }
+  lastRenderedLatLng = latLng
 }
 </script>
 
@@ -402,7 +393,34 @@ function updateMarker(point) {
 .ios-toggle.active span { transform: translateX(16px); }
 .location-detail, .location-values { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; color: var(--text-tertiary); font-size: 10px; }
 .location-detail { min-height: 18px; }
+.map-stage { position: relative; min-height: 0; }
+.map-canvas { width: 100%; }
+.compact-location-refresh {
+  position: absolute;
+  z-index: 900;
+  top: 8px;
+  right: 8px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, .14);
+  border-radius: 12px;
+  color: #1d1d1f;
+  background: rgba(255, 255, 255, .92);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .18);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.compact-location-refresh:disabled { opacity: .48; }
+.compact-location-refresh svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.compact-location-refresh.spinning svg { animation: location-refresh-spin .9s linear infinite; }
+@keyframes location-refresh-spin { to { transform: rotate(360deg); } }
 :deep(.standard-map-tiles) { filter: none !important; opacity: 1 !important; }
+@media (prefers-color-scheme: dark) {
+  .compact-location-refresh { border-color: rgba(255,255,255,.22); color: #f5f5f7; background: rgba(34,34,36,.9); }
+}
 @media (max-width: 1023px) {
   .location-toolbar { min-height: 44px; }
   .ios-toggle { width: 44px; height: 44px; flex-basis: 44px; border-radius: 22px; background: transparent; }

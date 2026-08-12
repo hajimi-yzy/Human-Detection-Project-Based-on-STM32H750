@@ -12,6 +12,7 @@ class UnifiedTelemetryValidationTest(unittest.TestCase):
     def setUp(self):
         receiver._last_sequence.clear()
         receiver._control_sequences.clear()
+        receiver._alarm_state.clear()
 
     @staticmethod
     def packet(seq=1):
@@ -199,6 +200,34 @@ class UnifiedTelemetryValidationTest(unittest.TestCase):
         self.assertEqual(normalized["ap_stream"]["state"], "enabled")
         self.assertEqual(normalized["ap_stream"]["request_id"], "request-7")
 
+    def test_heartbeat_accepts_robot_control_state(self):
+        heartbeat = {
+            "protocol": "ESUT/1", "kind": "heartbeat",
+            "device_id": "esp32s3-01", "boot_id": "89ABCDEF",
+            "robot_control": {
+                "body_height": 20, "speed_percent": 80,
+                "terrain": 1, "autonomous": False, "radar": True,
+                "radar_ready": 0,
+            },
+        }
+        normalized = receiver._normalize_packet(heartbeat)
+        state = normalized["robot_control"]
+        self.assertTrue(state["supported"])
+        self.assertIs(state["terrain"], True)
+        self.assertIs(state["radar_ready"], False)
+
+    def test_robot_control_telemetry_rejects_invalid_values(self):
+        packet = {
+            "protocol": "ESUT/1", "kind": "status",
+            "device_id": "esp32s3-01", "boot_id": "89ABCDEF",
+            "robot_control": {
+                "body_height": True, "speed_percent": 80,
+                "terrain": False, "autonomous": False, "radar": False,
+                "radar_ready": False,
+            },
+        }
+        self.assertIsNone(receiver._normalize_packet(packet))
+
     def test_heartbeat_accepts_modem_cells_and_video_fps(self):
         heartbeat = {
             "protocol": "ESUT/1", "kind": "heartbeat",
@@ -358,6 +387,32 @@ class UnifiedTelemetryValidationTest(unittest.TestCase):
             "control_seq": 0x12345678,
             "params": {"button": "PAD_UP", "state": "down"},
         })
+
+    def test_robot_control_uses_shared_control_sequence_and_numeric_booleans(self):
+        ps2 = {
+            "cmd": "ps2_button", "button": "PAD_UP", "state": "down",
+            "request_id": "ps2-before-robot",
+        }
+        command = {
+            "cmd": "robot_control", "control": "terrain", "value": True,
+            "request_id": "robot-terrain",
+        }
+        with mock.patch.object(receiver.time, "time_ns", return_value=1234 * 1_000_000):
+            first = receiver._prepare_command_payload(ps2, "esp32s3-01", "89ABCDEF")
+            payload = receiver._prepare_command_payload(command, "esp32s3-01", "89ABCDEF")
+        self.assertEqual(payload["cmd"], "robot_control")
+        self.assertEqual(payload["control_seq"], first["control_seq"] + 1)
+        self.assertEqual(payload["params"], {"control": "terrain", "value": 1})
+
+    def test_robot_control_payload_rejects_invalid_values(self):
+        for control, value in (
+                ("body_height", -31), ("body_height", True),
+                ("speed_percent", 29), ("terrain", 1), ("radar_ready", True)):
+            with self.subTest(control=control, value=value):
+                self.assertIsNone(receiver._prepare_command_payload({
+                    "cmd": "robot_control", "control": control, "value": value,
+                    "request_id": "bad-robot",
+                }, "esp32s3-01", "89ABCDEF"))
 
     def test_ps2_control_sequence_increments_within_same_millisecond(self):
         command = {
@@ -564,6 +619,113 @@ class UnifiedTelemetryValidationTest(unittest.TestCase):
         packet = self.packet()
         packet["sensor"]["gas"] = 2
         self.assertIsNone(receiver._normalize_packet(packet))
+
+    def test_alarm_edges_persist_survivor_snapshot_and_gas_event(self):
+        packet = receiver._normalize_packet(self.packet())
+        packet["sensor"]["person_detected"] = 1
+        packet["sensor"]["gas"] = {"alarm": True, "concentration": 85}
+        saved = []
+
+        with mock.patch.object(
+            receiver, "_persist_alarm_event",
+            side_effect=lambda value, event_type, received_ms: saved.append(
+                (event_type, received_ms, value["seq"])
+            ) or {"type": event_type},
+        ):
+            first = receiver._record_alarm_edges(packet, 1234.567)
+            duplicate = receiver._record_alarm_edges(packet, 1234.568)
+            packet["sensor"]["person_detected"] = 0
+            packet["sensor"]["gas"] = {"alarm": False}
+            receiver._record_alarm_edges(packet, 1234.569)
+            packet["sensor"]["person_detected"] = 1
+            packet["sensor"]["gas"] = {"alarm": True}
+            second = receiver._record_alarm_edges(packet, 1234.670)
+
+        self.assertEqual([item["type"] for item in first], ["gas", "survivor"])
+        self.assertEqual(duplicate, [])
+        self.assertEqual([item["type"] for item in second], ["gas", "survivor"])
+        self.assertEqual(
+            saved,
+            [
+                ("gas", 1234567, 1),
+                ("survivor", 1234567, 1),
+                ("gas", 1234670, 1),
+                ("survivor", 1234670, 1),
+            ],
+        )
+
+    def test_udp_alarm_path_enqueues_events_asynchronously(self):
+        packet = receiver._normalize_packet(self.packet())
+        packet["sensor"]["person_detected"] = 1
+        packet["sensor"]["gas"] = {"alarm": True, "concentration": 85}
+
+        with mock.patch.object(
+            receiver, "_enqueue_alarm_event", return_value=True
+        ) as enqueue:
+            saved = receiver._record_alarm_edges(
+                packet, 1234.567, persist_async=True
+            )
+
+        self.assertEqual(saved, ["gas", "survivor"])
+        self.assertEqual(
+            [call.args[1:] for call in enqueue.call_args_list],
+            [("gas", 1234567), ("survivor", 1234567)],
+        )
+
+    def test_wait_for_alarm_events_reports_drained_queue(self):
+        self.assertTrue(receiver.wait_for_alarm_events(timeout=0.1))
+
+    def test_legacy_alarm_without_sequence_uses_received_time_dedupe_key(self):
+        packet = receiver._normalize_packet({
+            "device_id": "legacy-robot",
+            "boot_id": "legacy-boot",
+            "temperature": 25.0,
+            "lat": 1.0,
+            "lng": 2.0,
+            "person_detected": 1,
+            "gas": 0,
+        })
+        key = receiver._alarm_event_key(packet, "survivor", 2000123)
+        self.assertEqual(
+            key,
+            "telemetry:legacy-robot:legacy-boot:received:2000123:survivor",
+        )
+
+    def test_survivor_snapshot_uses_latest_validated_jpeg(self):
+        with mock.patch.object(
+            receiver,
+            "get_latest_jpeg",
+            return_value=(7, b"\xff\xd8ok\xff\xd9", {"frame_seq": 9}),
+        ):
+            snapshot = receiver._survivor_snapshot()
+        self.assertEqual(snapshot["snapshotStatus"], "ready")
+        self.assertTrue(snapshot["snapshotData"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(snapshot["frameId"], 7)
+        self.assertEqual(snapshot["frameSequence"], 9)
+
+    def test_survivor_without_video_frame_is_still_persisted(self):
+        packet = receiver._normalize_packet(self.packet())
+        packet["sensor"]["person_detected"] = 1
+
+        class Journal:
+            def __init__(self):
+                self.events = []
+
+            def upsert(self, event):
+                self.events.append(event)
+                return event
+
+        journal = Journal()
+        with mock.patch.object(receiver, "event_journal", journal), mock.patch.object(
+            receiver, "get_latest_jpeg", return_value=(0, None, {})
+        ):
+            saved = receiver._record_alarm_edges(packet, 2000.0)
+
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["type"], "survivor")
+        self.assertEqual(saved[0]["snapshotStatus"], "error")
+        self.assertIsNone(saved[0]["snapshotData"])
+        self.assertEqual(journal.events[0]["type"], "survivor")
 
     def test_duplicate_and_old_sequence_do_not_refresh_link(self):
         first = receiver._normalize_packet(self.packet(10))

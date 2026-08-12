@@ -1,6 +1,7 @@
 # Frontend dependencies and generated output
 node_modules/
 dist/
+dist-windows/
 *.log
 
 # Deployment-specific endpoints
@@ -21,6 +22,11 @@ android/app/src/main/assets/public/
 *.jks
 *.keystore
 key.properties
+
+# Windows desktop generated output
+windows/node_modules/
+windows/release*/
+windows/staging*/
 
 # Local branding backups
 android/branding-backup-*/
